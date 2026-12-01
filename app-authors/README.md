@@ -2,13 +2,14 @@
 
 `app-authors` es un módulo del proyecto Gradle `Programacion-Distribuida`. Expone una API de consulta de autores con Jakarta REST y Panache, además de un endpoint de práctica que lee propiedades mediante MicroProfile Config y muestra los resultados en la consola del servidor.
 
-Contiene las entidades `Author`, `BookAuthor` y `BookAuthorId`, el repositorio `AuthorRepository` y el recurso `AuthorRest`. La API ofrece consultas de lectura. El módulo aplica las migraciones de Flyway sobre la base PostgreSQL que comparte con `app-books` e intenta registrarse en Consul al arrancar.
+Contiene las entidades `Author`, `BookAuthor` y `BookAuthorId`, el repositorio `AuthorRepository` y el recurso `AuthorRest`. El módulo aplica las migraciones de Flyway sobre la base PostgreSQL que comparte con `app-books` e intenta registrarse en Consul al arrancar. Para la práctica de balanceo se ejecutan dos instancias que comparten la misma base.
 
 ## Puertos y arranque paso a paso
 
 | Proceso | Puerto en el equipo | Estado |
 | --- | ---: | --- |
-| API `app-authors` | 8070 | Implementada con Quarkus. |
+| API `app-authors` | 8070 | Instancia con el puerto predeterminado. |
+| Segunda instancia de `app-authors` | 8071 | Instancia de la práctica con lista estática. |
 | API `app-books` | 8080 | Consultas de libros e inventario con Quarkus. |
 | PostgreSQL compartido | 5434 | Docker lo redirige al 5432 del contenedor. |
 | Adminer | 9091 | Docker lo redirige al 8080 del contenedor; no ocupa el 8080 del equipo. |
@@ -41,16 +42,16 @@ Ejecutar desde la raíz `Programacion-Distribuida`:
 
    En una base nueva, Flyway crea `authors`, `books`, `books_authors` e `inventory` y carga los datos de ejemplo. [Migraciones de la base compartida](#migraciones-de-la-base-compartida)
 
-4. Desde otra terminal, comprobar las consultas:
+4. Desde otra terminal, comprobar las consultas. Para levantar ambas instancias, seguir el flujo del JAR empaquetado. [Empaquetar y ejecutar](#empaquetar-y-ejecutar-fuera-del-modo-de-desarrollo)
 
    ```bash
    curl -i http://localhost:8070/authors
    curl -i http://localhost:8070/authors/1
-   curl -i http://localhost:8070/authors/find/978-0136083238
+   curl -i http://localhost:8070/authors/find/978-0134686097
    curl -i http://localhost:8070/config
    ```
 
-   Con la carga de ejemplo se esperan cinco autores en la primera consulta y los autores con IDs 1, 2, 4 y 5 en la consulta por ISBN. `/config` devuelve un cuerpo vacío y escribe sus resultados en la consola. Un ID inexistente devuelve 404.
+   Con la carga de ejemplo se esperan cinco autores en el listado y los IDs `1` y `5` en la consulta por ISBN. `/config` devuelve un cuerpo vacío y escribe sus resultados en la consola. Un ID inexistente devuelve `404`. Las consultas de listado y por ISBN pueden guardar cambios en los nombres. [Comportamiento de las consultas](#api-y-persistencia-de-autores)
 
 5. Para detener la API, pulsar `Ctrl+C`. Para detener los contenedores conservándolos:
 
@@ -60,16 +61,18 @@ Ejecutar desde la raíz `Programacion-Distribuida`:
 
 Para entrar a Adminer, abrir `http://localhost:9091`, seleccionar PostgreSQL y usar servidor `authors`, usuario `postgres`, contraseña `postgres` y base `books-db`. Dentro de Docker se usa el nombre del servicio, no `localhost:5434`. El Compose actual no declara un volumen con nombre: conservar los contenedores y hacer una copia antes de eliminarlos o recrearlos si los datos importan.
 
-Cuando `app-authors` esté listo, abrir otra terminal y ejecutar `bash gradlew :app-books:quarkusDev -Ddebug=false --console=plain`. La opción `-Ddebug=false` evita el conflicto del puerto de depuración 5005. `app-books` usa `GET /authors/find/{isbn}` para consultar autores por HTTP. [README de app-books](../app-books/README.md)
+Con ambas instancias listas, iniciar `app-books` para probar la selección de Stork y la llamada HTTP a `GET /authors/find/{isbn}`. [Arranque de app-books](../app-books/README.md#arranque-paso-a-paso)
 
 ## API y persistencia de autores
 
 | Endpoint | Comportamiento |
 | --- | --- |
-| `GET /authors` | Lista los autores como JSON. |
-| `GET /authors/{id}` | Busca por ID (`Long`); devuelve JSON o 404. |
-| `GET /authors/find/{isbn}` | Consulta los autores asociados al ISBN; devuelve una lista JSON. |
+| `GET /authors` | Lista los autores como JSON y añade el puerto de la instancia a cada nombre. |
+| `GET /authors/{id}` | Devuelve el autor con el nombre guardado, o `404` si el ID (`Long`) no existe. |
+| `GET /authors/find/{isbn}` | Devuelve los autores asociados al ISBN con el nombre en mayúsculas y el puerto al final, o una lista vacía si no hay coincidencias. |
 | `GET /config` | Demuestra la lectura de configuración y escribe en consola. |
+
+El sufijo `(8070)` o `(8071)` permite identificar la instancia que atendió la consulta. En el código actual, el listado y la búsqueda por ISBN modifican entidades gestionadas por Hibernate dentro de una transacción. Los nombres pueden quedar guardados con los sufijos acumulados y aparecer así también al consultar por ID. [AuthorRest.java](src/main/java/com/programacion/distribuida/authors/rest/AuthorRest.java)
 
 `Author` mapea `authors`; `BookAuthor` mapea `books_authors` y contiene una relación `@ManyToOne` hacia `Author`. Su clave compuesta contiene `booksIsbn` y `authorId`, mapeados a `books_isbn` y `authors_id`, e implementa igualdad y serialización. Los IDs de autores usan `Long`, coherente con `bigint` del SQL.
 
@@ -239,7 +242,7 @@ Así, `application.properties` gana frente a `microprofile-config.properties` si
 
 Al arrancar, `AuthorsLifeCycle` intenta registrar el servicio con el nombre `app-authors` y la dirección anunciada `127.0.0.1:8070` en la configuración predeterminada. Al detener Quarkus, intenta retirar el registro de la instancia. Se puede cambiar la conexión al agente con `CONSUL_HOST` y `CONSUL_PORT`. [Código del ciclo de vida](src/main/java/com/programacion/distribuida/authors/AuthorsLifeCycle.java)
 
-Si el agente de Consul no está disponible, el servicio escribe el error de registro en consola y la API sigue arrancando. `app-books` sigue consultando autores mediante la URL configurada en `app.authors.url`. [Configuración del cliente de libros](../app-books/README.md#configuración)
+Si el agente de Consul no está disponible, el servicio escribe el error de registro en consola y la API sigue arrancando. En la práctica de balanceo, `app-books` obtiene las direcciones de la lista estática de Stork. [Configuración de Stork](../app-books/README.md#balanceo-con-smallrye-stork)
 
 ## PostgreSQL y variables de entorno
 
@@ -333,12 +336,32 @@ Al repetir la petición, la consola debe mostrar esos valores. Son instrucciones
 
 ## Empaquetar y ejecutar fuera del modo de desarrollo
 
+Con el JDK 25 y desde la raíz del repositorio, ejecutar primero `quarkusBuild`. La tarea genera `app-authors/build/quarkus-app/` con el JAR de arranque y sus dependencias. Se puede ejecutar desde la terminal o desde el panel de tareas Gradle de IntelliJ IDEA. Volver a empaquetar después de cambios en el código para incorporarlos al JAR.
+
 ```bash
 bash gradlew :app-authors:quarkusBuild
+```
+
+Con PostgreSQL listo, iniciar la primera instancia en su puerto predeterminado `8070` si todavía no está en ejecución.
+
+```bash
 java -jar app-authors/build/quarkus-app/quarkus-run.jar
 ```
 
-Para trasladar la aplicación, copiar toda la carpeta `app-authors/build/quarkus-app/`, incluidas sus dependencias. Proporcionar la conexión a PostgreSQL al ejecutar el JAR. Flyway aplica en ese arranque las migraciones pendientes de la base configurada.
+En otra terminal, desde la raíz del repositorio, arrancar una segunda instancia con el mismo JAR y sobrescribir el puerto HTTP.
+
+```bash
+java -jar -Dquarkus.http.port=8071 app-authors/build/quarkus-app/quarkus-run.jar
+```
+
+El parámetro `-Dquarkus.http.port=8071` afecta solo a ese proceso. Ambas instancias usan `books-db` por defecto. Flyway valida el historial y aplica las migraciones pendientes al arrancar cada instancia.
+
+```bash
+curl -i http://localhost:8070/authors/1
+curl -i http://localhost:8071/authors/1
+```
+
+Para trasladar la aplicación, copiar toda la carpeta `app-authors/build/quarkus-app/`, incluidas sus dependencias, y proporcionar la conexión a PostgreSQL al ejecutar el JAR.
 
 ## Detalles pendientes del ejemplo
 

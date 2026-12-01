@@ -65,9 +65,9 @@ Servicio con Quarkus, CDI, Jakarta REST, JSON-B y persistencia con Panache. Expo
 
 ## Práctica 5: app-books — libros e inventario con Quarkus
 
-API de consulta de libros e inventario con Java 25, Jakarta REST, JSON-B y Panache. Expone `GET /books` y `GET /books/{isbn}`. El detalle obtiene los autores por HTTP consultando `GET /authors/find/{isbn}` en `app-authors`. El inventario comparte el ISBN del libro como clave primaria y foránea mediante `@MapsId`. [Guía de app-books](app-books/README.md)
+API de consulta de libros e inventario con Java 25, Jakarta REST, JSON-B y Panache. Expone `GET /books` y `GET /books/{isbn}`. El detalle obtiene los autores por HTTP mediante un cliente REST que usa SmallRye Stork para elegir una instancia de `app-authors`. La lista estática contiene los puertos `8070` y `8071` y la selección se hace con `round-robin`. `GET /books/test` muestra la dirección elegida sin llamar a `app-authors`. [Guía de app-books](app-books/README.md)
 
-`app-books` intenta registrar su propia instancia en Consul. El cliente de autores sigue usando la URL configurada en `app.authors.url`. [Registro de libros en Consul](app-books/README.md#registro-en-consul)
+El registro de las instancias en Consul sigue disponible como una práctica independiente. Stork obtiene las direcciones de autores desde `application.properties`. [Configuración de Stork](app-books/README.md#balanceo-con-smallrye-stork) · [Registro de libros en Consul](app-books/README.md#registro-en-consul)
 
 ### Arrancar autores y libros
 
@@ -78,21 +78,41 @@ docker compose -f app-authors/docker-compose.yml up -d
 docker compose -f app-authors/docker-compose.yml exec -T authors pg_isready -U postgres -d books-db
 ```
 
-Con una base nueva o una base que ya tenga historial de Flyway, iniciar `app-authors` con el comando normal. Si la base tiene tablas creadas manualmente y carece de historial, primero verificar su estado y seguir el flujo de baseline. [Base inicializada manualmente](app-authors/README.md#base-inicializada-manualmente)
+Si la base tiene tablas creadas manualmente y carece de historial de Flyway, seguir el flujo de baseline antes de iniciar las dos instancias. [Base inicializada manualmente](app-authors/README.md#base-inicializada-manualmente)
+
+Ejecutar primero la tarea `quarkusBuild` de `app-authors`. Genera `app-authors/build/quarkus-app/` con `quarkus-run.jar` y sus dependencias. Repetir la tarea para incorporar los cambios de código al JAR.
 
 ```bash
-bash gradlew :app-authors:quarkusDev -Ddebug=false --console=plain
+bash gradlew :app-authors:quarkusBuild
 ```
 
-Una vez que `app-authors` esté listo, iniciar `app-books` en otra terminal. `-Ddebug=false` evita que ambos procesos intenten usar el puerto de depuración 5005.
+Iniciar la primera instancia de autores en una terminal. Si ya responde en `8070`, usar esa instancia.
+
+```bash
+java -jar app-authors/build/quarkus-app/quarkus-run.jar
+```
+
+Cuando la primera esté lista, iniciar la segunda desde otra terminal. Ambas usan la misma base de datos.
+
+```bash
+java -jar -Dquarkus.http.port=8071 app-authors/build/quarkus-app/quarkus-run.jar
+```
+
+Iniciar `app-books` en otra terminal.
 
 ```bash
 bash gradlew :app-books:quarkusDev -Ddebug=false --console=plain
 ```
 
+Repetir la siguiente consulta para ver cómo se alternan los puertos elegidos. Para probar la llamada HTTP completa desde libros hacia autores, consultar el detalle por ISBN. [Pruebas de selección y tráfico](app-books/README.md#probar-la-selección-y-el-tráfico)
+
+```bash
+curl -sS -w '\n' http://localhost:8080/books/test
+```
+
 | Proceso | Puerto en el equipo |
 | --- | ---: |
-| API de autores | 8070 |
+| API de autores, primera y segunda instancia | 8070 y 8071 |
 | API de libros | 8080 |
 | Servidor de clientes | 8090 |
 | PostgreSQL compartido (`books-db`) | 5434 |
@@ -110,7 +130,7 @@ Con `quarkus.flyway.migrate-at-start=true` y `quarkus.flyway.baseline-on-migrate
 >    :app-authors:quarkusDev --jvm-args=-Dquarkus.http.port=8071 -Ddebug=false
 >    ```
 >
-> 3. Guardar con **Apply → OK**, iniciar la copia con **Run** y comprobar que responde en `http://localhost:8071/authors` mientras la primera instancia sigue en `8070`.
+> 3. Guardar con **Apply → OK**, iniciar la copia con **Run** y comprobar que responde en `http://localhost:8071/authors/1` mientras la primera instancia sigue en `8070`.
 >
 > `--jvm-args` pasa el puerto HTTP a la JVM de Quarkus. `-Ddebug=false` evita que la segunda instancia intente usar el puerto de depuración predeterminado `5005`. Para depurar la segunda instancia, usar `-Ddebug=5006` en su lugar.
 
@@ -125,8 +145,8 @@ Módulo Spring Boot con Spring MVC y Actuator. Escucha en `8090` y, en el arranq
 | [web01](web01/README.md) | WAR con página estática y saludo Jakarta REST. El endpoint requiere un servidor externo que proporcione una implementación compatible. |
 | [web02](web02/README.md) | Servicio autónomo con RESTEasy y Undertow. Expone el saludo en `GET /api/hola/{name}` y se ejecuta con Gradle o el lanzador de la distribución. |
 | [web03](web03/README.md) | API Helidon SE de solo lectura. `GET /books` devuelve JSON desde su propia base `web03-db`, cuya tabla de demostración se prepara manualmente. |
-| [app-authors](app-authors/README.md) | API de consulta de autores. Administra el esquema compartido con Flyway hasta `1.0.3` e intenta registrar la instancia en Consul. |
-| [app-books](app-books/README.md) | API de consulta de libros e inventario. Usa `books-db`, consulta autores mediante una URL HTTP configurada e intenta registrar su propia instancia en Consul. |
+| [app-authors](app-authors/README.md) | API de autores. Administra el esquema compartido con Flyway hasta `1.0.3`. Para la práctica se ejecutan dos instancias en `8070` y `8071`. |
+| [app-books](app-books/README.md) | API de libros e inventario. Usa Stork con una lista estática y `round-robin` para llamar a autores. En la prueba local, `/books/test` alternó entre los dos puertos. |
 | [app-customers](app-customers/README.md) | Módulo Spring Boot con Actuator y registro automático en Consul. La API de clientes está pendiente. |
 
 En una prueba previa sobre PostgreSQL 18.6, las tres migraciones reprodujeron el esquema y los datos de los scripts manuales en una base temporal. También se verificó el arranque de `app-authors` sobre una base existente con baseline `1.0.3` y la respuesta HTTP 200 de `GET /authors`.

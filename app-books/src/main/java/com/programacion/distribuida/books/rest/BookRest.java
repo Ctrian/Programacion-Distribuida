@@ -2,6 +2,9 @@ package com.programacion.distribuida.books.rest;
 
 import com.programacion.distribuida.books.dtos.BookDto;
 import com.programacion.distribuida.books.service.BookService;
+import io.smallrye.stork.Stork;
+import io.smallrye.stork.api.Service;
+import io.smallrye.stork.api.ServiceInstance;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
@@ -34,4 +37,40 @@ public class BookRest {
                 .orElse(Response.status(Response.Status.NOT_FOUND))
                 .build();
     }
+
+    @GET
+    @Path("/test")
+    public String test() {
+        Stork stork = Stork.getInstance();
+
+        // imprimir el contenido del registro de servicios
+//        Map<String, Service> servicios = stork.getServices();
+//
+//        servicios.forEach((String name, Service services) -> {
+//            System.out.println("--------------------------");
+//            System.out.println("Service name: " + name);
+//            services.getInstances()
+//
+//                    .subscribe()
+//                    .with(list -> {
+//                        for(var it:list) {
+//                            System.out.println("Instance: " + it.getHost() + " : "+it.getPort());
+//                        }
+//                    });
+//        });
+
+        // buscar un servicio: authors-api
+        Service service = stork.getService("authors-api");
+
+        List<ServiceInstance> instances = service.getInstances().await().indefinitely();
+
+        ServiceInstance serviceInstance = service.getLoadBalancer().selectServiceInstance(instances);
+
+        var ser = "Selected instance: %s:%d".formatted(serviceInstance.getHost(), serviceInstance.getPort());
+
+        System.out.println(ser);
+
+        return ser;
+    }
+
 }

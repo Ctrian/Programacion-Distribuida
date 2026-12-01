@@ -2,16 +2,24 @@ package com.programacion.distribuida.authors.rest;
 
 import com.programacion.distribuida.authors.db.Author;
 import com.programacion.distribuida.authors.repo.AuthorRepository;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.util.List;
 
 @Path("/authors")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
+@Transactional
 public class AuthorRest {
+
+    @Inject
+    @ConfigProperty(name = "quarkus.http.port")
+    Integer serverPort;
 
     final AuthorRepository authorRepository;
 
@@ -21,12 +29,18 @@ public class AuthorRest {
 
     @GET
     public List<Author> getAllAuthors() {
-        return authorRepository.listAll();
+        return authorRepository.listAll()
+                .stream()
+                .peek(author -> {
+                    var newName = "%s (%d)".formatted(author.getName(), serverPort);
+                    author.setName(newName);
+                })
+                .toList();
     }
 
     @GET
     @Path("/{id}")
-    public Response getBYId(@PathParam("id") Long id) {
+    public Response getById(@PathParam("id") Long id) {
 
         return authorRepository.findByIdOptional(id)
                 .map(Response::ok)
@@ -37,7 +51,13 @@ public class AuthorRest {
     @GET
     @Path("/find/{isbn}")
     public List<Author> findByBook(@PathParam("isbn") String isbn) {
-        return authorRepository.findByBook(isbn);
+        return authorRepository.findByBook(isbn)
+                .stream()
+                .peek(author -> {
+                    var newName = "%S (%d)".formatted(author.getName(), serverPort);
+                    author.setName(newName);
+                })
+                .toList();
     }
 
 }

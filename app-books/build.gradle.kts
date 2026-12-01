@@ -46,7 +46,7 @@ dependencies {
 
     // Service Discovery
     // para empezar vamos a usar el registro estatico
-
+    implementation("io.smallrye.stork:stork-service-discovery-static-list")
 
 }
 
