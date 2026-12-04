@@ -43,6 +43,12 @@ public class AuthorRest {
     public Response getById(@PathParam("id") Long id) {
 
         return authorRepository.findByIdOptional(id)
+                .map(author -> {
+                    var a = new Author();
+                    a.setId(author.getId());
+                    a.setName(String.format("%s (%d)", author.getName(), serverPort));
+                    return a;
+                })
                 .map(Response::ok)
                 .orElse(Response.status(Response.Status.NOT_FOUND))
                 .build();
