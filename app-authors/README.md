@@ -9,7 +9,7 @@ Contiene las entidades `Author`, `BookAuthor` y `BookAuthorId`, el repositorio `
 | Proceso | Puerto en el equipo | Estado |
 | --- | ---: | --- |
 | API `app-authors` | 8070 | Instancia con el puerto predeterminado. |
-| Segunda instancia de `app-authors` | 8071 | Instancia de la práctica con lista estática. |
+| Segunda instancia de `app-authors` | 8071 | Instancia adicional para el balanceo mediante Consul. |
 | API `app-books` | 8080 | Consultas de libros e inventario con Quarkus. |
 | PostgreSQL compartido | 5434 | Docker lo redirige al 5432 del contenedor. |
 | Adminer | 9091 | Docker lo redirige al 8080 del contenedor; no ocupa el 8080 del equipo. |
@@ -68,9 +68,11 @@ Con ambas instancias listas, iniciar `app-books` para probar la selección de St
 | Endpoint | Comportamiento |
 | --- | --- |
 | `GET /authors` | Lista los autores como JSON y añade el puerto de la instancia a cada nombre. |
-| `GET /authors/{id}` | Devuelve el autor con el nombre guardado, o `404` si el ID (`Long`) no existe. |
+| `GET /authors/{id}` | Devuelve el autor con el puerto de la instancia añadido al nombre en la respuesta, o `404` si el ID (`Long`) no existe. |
 | `GET /authors/find/{isbn}` | Devuelve los autores asociados al ISBN con el nombre en mayúsculas y el puerto al final, o una lista vacía si no hay coincidencias. |
 | `GET /config` | Demuestra la lectura de configuración y escribe en consola. |
+| `GET /config/test2` | Consulta el catálogo de Consul y escribe las instancias de autores en consola. |
+| `GET /ping` | Devuelve `pong` para el chequeo de Consul. |
 
 El sufijo `(8070)` o `(8071)` permite identificar la instancia que atendió la consulta. En el código actual, el listado y la búsqueda por ISBN modifican entidades gestionadas por Hibernate dentro de una transacción. Los nombres pueden quedar guardados con los sufijos acumulados y aparecer así también al consultar por ID. [AuthorRest.java](src/main/java/com/programacion/distribuida/authors/rest/AuthorRest.java)
 
@@ -240,9 +242,9 @@ Así, `application.properties` gana frente a `microprofile-config.properties` si
 
 ## Registro en Consul
 
-Al arrancar, `AuthorsLifeCycle` intenta registrar el servicio con el nombre `app-authors` y la dirección anunciada `127.0.0.1:8070` en la configuración predeterminada. Al detener Quarkus, intenta retirar el registro de la instancia. Se puede cambiar la conexión al agente con `CONSUL_HOST` y `CONSUL_PORT`. [Código del ciclo de vida](src/main/java/com/programacion/distribuida/authors/AuthorsLifeCycle.java)
+Al arrancar, `AuthorsLifeCycle` intenta registrar el servicio con el nombre `app-authors` y la dirección anunciada `<hostname>:<puerto>`, usando el hostname local y el puerto HTTP de esa instancia. Consul consulta `GET /ping` cada 10 segundos y espera una respuesta satisfactoria. La ruta devuelve `pong`. Al detener Quarkus, intenta retirar el registro de la instancia. Se puede cambiar la conexión al agente con `CONSUL_HOST` y `CONSUL_PORT`. [Código del ciclo de vida](src/main/java/com/programacion/distribuida/authors/AuthorsLifeCycle.java)
 
-Si el agente de Consul no está disponible, el servicio escribe el error de registro en consola y la API sigue arrancando. En la práctica de balanceo, `app-books` obtiene las direcciones de la lista estática de Stork. [Configuración de Stork](../app-books/README.md#balanceo-con-smallrye-stork)
+Si el agente de Consul no está disponible, el servicio escribe el error de registro en consola y la API sigue arrancando. Para balancear desde libros, Stork descubre las instancias de autores a través de Consul. `GET /config/test2` devuelve `buenas` y consulta de forma asíncrona el catálogo de `app-authors` en `127.0.0.1:8500`. Si la consulta se completa, imprime las instancias en consola. [Configuración de Stork](../app-books/README.md#balanceo-con-smallrye-stork)
 
 ## PostgreSQL y variables de entorno
 
@@ -351,7 +353,7 @@ java -jar app-authors/build/quarkus-app/quarkus-run.jar
 En otra terminal, desde la raíz del repositorio, arrancar una segunda instancia con el mismo JAR y sobrescribir el puerto HTTP.
 
 ```bash
-java -jar -Dquarkus.http.port=8071 app-authors/build/quarkus-app/quarkus-run.jar
+java -Dquarkus.http.port=8071 -jar app-authors/build/quarkus-app/quarkus-run.jar
 ```
 
 El parámetro `-Dquarkus.http.port=8071` afecta solo a ese proceso. Ambas instancias usan `books-db` por defecto. Flyway valida el historial y aplica las migraciones pendientes al arrancar cada instancia.

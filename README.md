@@ -61,17 +61,17 @@ Consultar [la documentación de web03](web03/README.md).
 
 Servicio con Quarkus, CDI, Jakarta REST, JSON-B y persistencia con Panache. Expone `GET /authors`, `GET /authors/{id}` y `GET /authors/find/{isbn}` para consultar autores. Conserva `GET /config` como ejemplo de MicroProfile Config: devuelve un cuerpo vacío y escribe los valores en consola.
 
-`app-authors` aplica con Flyway las migraciones de la base compartida al arrancar. También intenta registrar su instancia en Consul, que se ejecuta por separado y es opcional para usar la API. [Migraciones](app-authors/README.md#migraciones-de-la-base-compartida) · [Registro en Consul](app-authors/README.md#registro-en-consul)
+`app-authors` aplica con Flyway las migraciones de la base compartida al arrancar. También registra su instancia en Consul con un chequeo HTTP a `/ping`. [Migraciones](app-authors/README.md#migraciones-de-la-base-compartida) · [Registro en Consul](app-authors/README.md#registro-en-consul)
 
 ## Práctica 5: app-books — libros e inventario con Quarkus
 
-API de consulta de libros e inventario con Java 25, Jakarta REST, JSON-B y Panache. Expone `GET /books` y `GET /books/{isbn}`. El detalle obtiene los autores por HTTP mediante un cliente REST que usa SmallRye Stork para elegir una instancia de `app-authors`. La lista estática contiene los puertos `8070` y `8071` y la selección se hace con `round-robin`. `GET /books/test` muestra la dirección elegida sin llamar a `app-authors`. [Guía de app-books](app-books/README.md)
+API de consulta de libros e inventario con Java 25, Jakarta REST, JSON-B y Panache. Expone `GET /books` y `GET /books/{isbn}`. El detalle obtiene los autores por HTTP mediante un cliente REST que usa SmallRye Stork para elegir una instancia de `app-authors`. Stork descubre las instancias en Consul y selecciona por `round-robin`. `GET /books` añade el puerto de autores seleccionado a cada título. El detalle añade el puerto local de libros al título. `GET /books/test` muestra la dirección elegida sin llamar a `app-authors`. [Guía de app-books](app-books/README.md)
 
-El registro de las instancias en Consul sigue disponible como una práctica independiente. Stork obtiene las direcciones de autores desde `application.properties`. [Configuración de Stork](app-books/README.md#balanceo-con-smallrye-stork) · [Registro de libros en Consul](app-books/README.md#registro-en-consul)
+`app-books` también se registra en Consul con un chequeo HTTP a `/ping`. [Configuración de Stork](app-books/README.md#balanceo-con-smallrye-stork) · [Registro de libros en Consul](app-books/README.md#registro-en-consul)
 
 ### Arrancar autores y libros
 
-Desde la raíz del repositorio, con JDK 25 y Docker Compose, iniciar PostgreSQL y comprobar que acepte conexiones.
+Con un agente Consul activo en `localhost:8500`, iniciar PostgreSQL desde la raíz del repositorio y comprobar que acepte conexiones. Se requiere JDK 25 y Docker Compose.
 
 ```bash
 docker compose -f app-authors/docker-compose.yml up -d
@@ -95,8 +95,10 @@ java -jar app-authors/build/quarkus-app/quarkus-run.jar
 Cuando la primera esté lista, iniciar la segunda desde otra terminal. Ambas usan la misma base de datos.
 
 ```bash
-java -jar -Dquarkus.http.port=8071 app-authors/build/quarkus-app/quarkus-run.jar
+java -Dquarkus.http.port=8071 -jar app-authors/build/quarkus-app/quarkus-run.jar
 ```
+
+Comprueba que las instancias de autores aparezcan sanas en Consul con `curl -fsS "http://localhost:8500/v1/health/service/app-authors?passing=true"`. Puedes iniciar una tercera instancia con `-Dquarkus.http.port=8072` usando el mismo build.
 
 Iniciar `app-books` en otra terminal.
 
@@ -117,7 +119,7 @@ curl -sS -w '\n' http://localhost:8080/books/test
 | Servidor de clientes | 8090 |
 | PostgreSQL compartido (`books-db`) | 5434 |
 | Adminer de la práctica | 9091 |
-| Consul, si se ejecuta por separado | 8500 |
+| Consul, para registro y descubrimiento | 8500 |
 
 Con `quarkus.flyway.migrate-at-start=true` y `quarkus.flyway.baseline-on-migrate=false`, Flyway crea las tablas y carga los datos de ejemplo en una base vacía. En una base con historial, aplica las versiones pendientes. Por ejemplo, si ya figura `1.0.3` en el historial y se añade una migración `1.0.4`, el arranque normal aplica `1.0.4` una sola vez. El baseline automático se activa para el primer arranque de una base preparada manualmente y sin historial, con la versión de partida indicada explícitamente. [Flujo de Flyway](app-authors/README.md#migraciones-de-la-base-compartida) · [SQL de autores y libros](docs/sql-autores-libros.md) · [SQL de inventario](docs/sql-inventario-libros.md)
 
@@ -146,7 +148,7 @@ Módulo Spring Boot con Spring MVC y Actuator. Escucha en `8090` y, en el arranq
 | [web02](web02/README.md) | Servicio autónomo con RESTEasy y Undertow. Expone el saludo en `GET /api/hola/{name}` y se ejecuta con Gradle o el lanzador de la distribución. |
 | [web03](web03/README.md) | API Helidon SE de solo lectura. `GET /books` devuelve JSON desde su propia base `web03-db`, cuya tabla de demostración se prepara manualmente. |
 | [app-authors](app-authors/README.md) | API de autores. Administra el esquema compartido con Flyway hasta `1.0.3`. Para la práctica se ejecutan dos instancias en `8070` y `8071`. |
-| [app-books](app-books/README.md) | API de libros e inventario. Usa Stork con una lista estática y `round-robin` para llamar a autores. En la prueba local, `/books/test` alternó entre los dos puertos. |
+| [app-books](app-books/README.md) | API de libros e inventario. Usa Stork con Consul y `round-robin` para llamar a autores. `/books/test` muestra la instancia seleccionada. |
 | [app-customers](app-customers/README.md) | Módulo Spring Boot con Actuator y registro automático en Consul. La API de clientes está pendiente. |
 
 En una prueba previa sobre PostgreSQL 18.6, las tres migraciones reprodujeron el esquema y los datos de los scripts manuales en una base temporal. También se verificó el arranque de `app-authors` sobre una base existente con baseline `1.0.3` y la respuesta HTTP 200 de `GET /authors`.

@@ -12,7 +12,7 @@ import java.util.List;
 @Consumes(MediaType.APPLICATION_JSON)
 //@RegisterRestClient(baseUri = "http://localhost:8070")
 //@RegisterRestClient(configKey = "AuthorRestClient")
-@RegisterRestClient(baseUri = "stork://authors-api")
+@RegisterRestClient(baseUri = "stork://app-authors")
 public interface AuthorRestClient {
 //    @GET
 //    public List<AuthorDto> getAll();

@@ -3,14 +3,17 @@ package com.programacion.distribuida.books;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.StartupEvent;
 import io.vertx.core.Vertx;
+import io.vertx.ext.consul.CheckOptions;
 import io.vertx.ext.consul.ConsulClient;
 import io.vertx.ext.consul.ConsulClientOptions;
 import io.vertx.ext.consul.ServiceOptions;
+import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
+import java.net.InetAddress;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -36,65 +39,67 @@ public class BooksLifeCycle {
 
     private String serviceId;
 
+    @PostConstruct
+    public void construct() throws Exception {
+        String ipAddress = InetAddress.getLocalHost().getHostName();
+        serviceId = "%s %S : %d".formatted(appName, ipAddress, appPort);
+    }
+
     void init(@Observes StartupEvent event, Vertx vertx) {
         if (appPort == 0) {
             System.err.println("Configura un puerto HTTP fijo para registrar app-authors en Consul");
             return;
         }
 
-        String address = "127.0.0.1";
-        String id = "%s-%s:%d".formatted(appName, address, appPort);
-        ConsulClient client = null;
         try {
-            client = createClient(vertx);
+            ConsulClientOptions options = new ConsulClientOptions()
+                    .setHost(consulHost)
+                    .setPort(consulPort);
+
+            ConsulClient client = ConsulClient.create(vertx, options);
+
+            String ipAddress = InetAddress.getLocalHost().getHostName();
+
+            this.serviceId = "%s-%s:%d".formatted(appName, ipAddress, appPort);
+
+            var checkUrl = "http://%s:%d/ping".formatted(ipAddress, appPort);
+            var checkOptions = new CheckOptions()
+                    .setHttp(checkUrl)
+                    .setInterval("10s")
+                    .setDeregisterAfter("10s")
+                    ;
+
             ServiceOptions serviceOptions = new ServiceOptions()
                     .setName(appName)
-                    .setId(id)
-                    .setAddress(address)
-                    .setPort(appPort);
+                    .setId(serviceId)
+                    .setAddress(ipAddress)
+                    .setPort(appPort)
+                    .setCheckOptions(checkOptions);
 
             client.registerService(serviceOptions)
-                    .toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
-            serviceId = id;
-            System.out.println("Servicio registrado en Consul: " + serviceId);
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException | TimeoutException | RuntimeException error) {
-            System.err.printf("No se pudo registrar %s en Consul (%s:%d): %s%n",
-                    id, consulHost, consulPort, error);
-        } finally {
-            if (client != null) {
-                client.close();
-            }
+                    .onSuccess(it -> System.out.println("Service registered with consul: " + serviceId))
+                    .onFailure(it -> System.out.println("Service registration failed: " + it.getMessage()));
+
+        } catch (Exception e) {
+            e.printStackTrace();
         }
     }
 
-    void destroy(@Observes ShutdownEvent event, Vertx vertx) {
-        if (serviceId == null) {
-            return;
-        }
-
-        ConsulClient client = null;
+    public void destroy(@Observes ShutdownEvent event, Vertx vertx) {
+        System.out.println("AuthorLifecycle.destroy() called");
         try {
-            client = createClient(vertx);
-            client.deregisterService(serviceId)
-                    .toCompletionStage().toCompletableFuture().get(5, TimeUnit.SECONDS);
-            System.out.println("Servicio retirado de Consul: " + serviceId);
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException | TimeoutException | RuntimeException error) {
-            System.err.printf("No se pudo retirar %s de Consul: %s%n", serviceId, error);
-        } finally {
-            if (client != null) {
-                client.close();
-            }
-        }
-    }
+            ConsulClientOptions options = new ConsulClientOptions()
+                    .setHost(consulHost)
+                    .setPort(consulPort);
 
-    private ConsulClient createClient(Vertx vertx) {
-        ConsulClientOptions options = new ConsulClientOptions()
-                .setHost(consulHost)
-                .setPort(consulPort);
-        return ConsulClient.create(vertx, options);
+            ConsulClient client = ConsulClient.create(vertx, options);
+
+            client.deregisterService(serviceId)
+                    .onSuccess(it -> System.out.println("Service deregistered from consul: " + serviceId))
+                    .onFailure(it -> System.out.println("Service deregistration failed: " + it.getMessage()));
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 }

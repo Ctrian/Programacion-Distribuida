@@ -40,13 +40,15 @@ dependencies {
 
     // Service Discovery
     implementation("io.smallrye.reactive:smallrye-mutiny-vertx-consul-client")
+    implementation("io.quarkus:quarkus-jackson")
 
     // load balancer
     implementation("io.quarkus:quarkus-smallrye-stork")
 
     // Service Discovery
     // para empezar vamos a usar el registro estatico
-    implementation("io.smallrye.stork:stork-service-discovery-static-list")
+    // implementation("io.smallrye.stork:stork-service-discovery-static-list")
+    implementation("io.smallrye.stork:stork-service-discovery-consul")
 
 }
 

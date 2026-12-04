@@ -31,3 +31,24 @@ bash gradlew :app-customers:bootRun --args='--spring.cloud.consul.enabled=false'
 bash gradlew :app-customers:bootJar
 java -jar app-customers/build/libs/app-customers-0.0.1-SNAPSHOT.jar
 ```
+
+## Dos instancias y chequeo de servicio
+
+Con Consul en ejecución, inicia una instancia por terminal. Cada proceso registra su propio puerto con el nombre `app-customers`.
+
+```bash
+bash gradlew :app-customers:bootRun --args='--server.port=8090'
+bash gradlew :app-customers:bootRun --args='--server.port=8091'
+```
+
+Spring Cloud Consul configura por defecto un chequeo HTTP a `/actuator/health` cada 10 segundos. Comprueba ambas instancias y consulta las que Consul considera sanas.
+
+```bash
+curl -fsS http://localhost:8090/actuator/health
+curl -fsS http://localhost:8091/actuator/health
+curl -fsS 'http://localhost:8500/v1/health/service/app-customers?passing=true'
+```
+
+## Estado del balanceo hacia clientes
+
+El registro de varias instancias permite que un consumidor las descubra por nombre. Los endpoints de clientes y el consumidor con round-robin están pendientes. En `app-books`, el bloque `costumer-api` apunta a `app-costumers`; para integrarlo debe apuntar al nombre registrado `app-customers` y un cliente o endpoint de prueba debe usar ese servicio de Stork. El round-robin que ya se puede probar en libros corresponde a autores. [Configuración de libros](../app-books/src/main/resources/application.properties)

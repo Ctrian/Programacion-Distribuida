@@ -2,7 +2,7 @@
 
 `app-books` expone consultas de libros mediante Jakarta REST, JSON-B y Hibernate ORM con Panache. Usa Java 25, Quarkus `3.40.1.1`, Lombok `9.8.3` y el wrapper Gradle `9.8.2` compartido con los demás módulos del repositorio.
 
-La API escucha en **8080**. `app-books` lee los libros y el inventario de PostgreSQL (`books-db`, puerto **5434**). Para obtener los autores, su cliente REST usa SmallRye Stork, que selecciona por turnos dos instancias de `app-authors` en **8070** y **8071**.
+La API escucha en **8080**. `app-books` lee los libros y el inventario de PostgreSQL (`books-db`, puerto **5434**). Para obtener los autores, su cliente REST usa SmallRye Stork, que descubre en Consul las instancias de `app-authors` y las selecciona por turnos.
 
 ## Estructura y dependencias
 
@@ -21,7 +21,7 @@ app-books/
     │   │   ├── db/Inventory.java
     │   │   ├── dtos/{AuthorDto,BookDto}.java
     │   │   ├── repo/BookRepository.java
-    │   │   ├── rest/BookRest.java
+    │   │   ├── rest/{BookRest,PingRest}.java
     │   │   └── service/{BookService.java,impl/BookServiceImpl.java}
     │   └── org/example/Main.java
     └── resources/
@@ -29,7 +29,7 @@ app-books/
         └── META-INF/microprofile-config.properties
 ```
 
-[build.gradle.kts](build.gradle.kts) declara el plugin Quarkus y su BOM, CDI (`quarkus-arc`), Jakarta REST (`quarkus-rest`), JSON-B (`quarkus-rest-jsonb`), Hibernate ORM, Panache y el driver JDBC de PostgreSQL. `quarkus-rest-client` y `quarkus-rest-client-jsonb` aportan el cliente HTTP y el mapeo JSON. `quarkus-smallrye-stork` integra el balanceo con el cliente REST, y `stork-service-discovery-static-list` carga una lista fija de instancias. La compilación usa UTF-8 y `-parameters`. Lombok genera getters, setters y métodos `toString()` de las entidades.
+[build.gradle.kts](build.gradle.kts) declara el plugin Quarkus y su BOM, CDI (`quarkus-arc`), Jakarta REST (`quarkus-rest`), JSON-B (`quarkus-rest-jsonb`), Hibernate ORM, Panache y el driver JDBC de PostgreSQL. `quarkus-rest-client` y `quarkus-rest-client-jsonb` aportan el cliente HTTP y el mapeo JSON. `quarkus-smallrye-stork` integra el balanceo con el cliente REST, y `stork-service-discovery-consul` descubre instancias mediante Consul. La compilación usa UTF-8 y `-parameters`. Lombok genera getters, setters y métodos `toString()` de las entidades.
 
 La clase `org.example.Main` es un ejemplo de consola del IDE; no inicia la API. Quarkus arranca mediante la tarea `quarkusDev` o el JAR empaquetado.
 
@@ -40,21 +40,22 @@ La clase `org.example.Main` es un ejemplo de consola del IDE; no inicia la API. 
 | [Book](src/main/java/com/programacion/distribuida/books/db/Book.java) | Mapea `books`: ISBN como ID `String`, título, precio `BigDecimal` y relación uno a uno con inventario. |
 | [Inventory](src/main/java/com/programacion/distribuida/books/db/Inventory.java) | Mapea `inventory`: ISBN, unidades vendidas (`sold`) y suministradas (`supplied`). |
 | [BookRepository](src/main/java/com/programacion/distribuida/books/repo/BookRepository.java) | Repositorio CDI transaccional que implementa `PanacheRepositoryBase<Book, String>`. |
-| [AuthorRestClient](src/main/java/com/programacion/distribuida/books/clients/AuthorRestClient.java) | Cliente MicroProfile REST para `GET /authors/find/{isbn}` con URI base `stork://authors-api`. |
+| [AuthorRestClient](src/main/java/com/programacion/distribuida/books/clients/AuthorRestClient.java) | Cliente MicroProfile REST para `GET /authors/find/{isbn}` con URI base `stork://app-authors`. |
 | [BookServiceImpl](src/main/java/com/programacion/distribuida/books/service/impl/BookServiceImpl.java) | Consulta el repositorio, construye el `BookDto` y agrega los autores al detalle del libro. |
-| [BookRest](src/main/java/com/programacion/distribuida/books/rest/BookRest.java) | Delega las consultas al servicio y devuelve los DTO como JSON. |
+| [BookRest](src/main/java/com/programacion/distribuida/books/rest/BookRest.java) | Construye las respuestas de listado, detalle y diagnóstico de Stork. |
 
 `Inventory.bookIsbn` mapea `book_isbn`, que es clave primaria y referencia al libro. `@MapsId` hace que la asociación `Inventory.book` comparta ese identificador. En `Book`, `@OneToOne(mappedBy = "book")` declara el lado inverso de la asociación.
 
 | Endpoint | Resultado |
 | --- | --- |
-| `GET /books` | Lista JSON de libros con sus cantidades de inventario, o `[]` si la tabla está vacía. |
-| `GET /books/{isbn}` | Devuelve 200 con el libro, las cantidades de inventario y `authors`. Devuelve 404 para un ISBN ausente si la consulta a autores se completa. |
-| `GET /books/test` | Consulta la lista de Stork y devuelve `Selected instance: localhost:<puerto>` sin enviar una petición HTTP a autores. |
+| `GET /books` | Lista JSON con inventario y el puerto de autores seleccionado en el `title` de todos los libros. |
+| `GET /books/{isbn}` | Devuelve un objeto `Book` al que se asignan el ISBN y el título con el puerto local de libros. Devuelve 404 para un ISBN ausente si la consulta a autores se completa. |
+| `GET /books/test` | Devuelve `Selected instance: <host>:<puerto>` sin enviar una petición HTTP a autores. |
+| `GET /ping` | Devuelve `pong` para el chequeo de Consul. |
 
-El listado y el detalle de libros devuelven `inventorySold` (unidades vendidas) e `inventorySupplied` (unidades suministradas). Cuando falta la fila de `inventory`, los dos campos valen `0`. Las existencias disponibles se calculan restando `inventorySold` de `inventorySupplied`. Con los datos de ejemplo, *Effective Java* tiene 50 unidades suministradas, 10 vendidas y 40 disponibles.
+El listado devuelve `inventorySold` (unidades vendidas) e `inventorySupplied` (unidades suministradas). Cuando falta la fila de `inventory`, los dos campos valen `0`. Las existencias disponibles se calculan restando `inventorySold` de `inventorySupplied`. Con los datos de ejemplo, *Effective Java* tiene 50 unidades suministradas, 10 vendidas y 40 disponibles.
 
-En el código actual, el listado consulta autores por cada libro y descarta esas respuestas, por lo que `authors` se rellena únicamente en el detalle. El detalle llama a `app-authors` incluso antes de comprobar si el ISBN existe. Si falla la llamada HTTP, la consulta de libros que la hizo también puede fallar.
+El servicio de detalle consulta los autores incluso antes de comprobar si existe el ISBN. El recurso REST transforma el DTO de detalle en un objeto `Book` al que asigna ISBN y título. El inventario y los autores del DTO quedan fuera de la respuesta de detalle. Si falla la llamada a autores, también puede fallar la consulta de libros.
 
 Para distinguir un libro sin inventario registrado de uno con cantidades en cero, consulta la fila por `book_isbn` en PostgreSQL. Usa las [consultas SQL de inventario](../docs/sql-inventario-libros.md#consultas-para-comprobar-la-carga). La API de libros ofrece consultas de lectura y la columna `version` existe en SQL sin un mapeo `@Version` en Java.
 
@@ -81,28 +82,27 @@ Las credenciales son valores de práctica local. Para otra conexión se pueden u
 
 ## Balanceo con SmallRye Stork
 
-`AuthorRestClient` usa `@RegisterRestClient(baseUri = "stork://authors-api")`. Cuando el cliente llama a `GET /authors/find/{isbn}`, Stork elige la instancia de `authors-api` y el cliente envía la petición HTTP a esa dirección. La lista y el algoritmo se definen en [application.properties](src/main/resources/application.properties).
+El cliente REST usa `stork://app-authors` para enviar `GET /authors/find/{isbn}`. Stork descubre las instancias en Consul, configura un período de refresco de 5 segundos y aplica `round-robin`. La configuración activa está en [application.properties](src/main/resources/application.properties).
 
-```properties
-api.authors.url=localhost:8070, localhost:8071
-quarkus.stork.authors-api.service-discovery.type=static
-quarkus.stork.authors-api.service-discovery.address-list=${api.authors.url}
-quarkus.stork.authors-api.load-balancer.type=round-robin
-```
+El proveedor de Stork usa por defecto `localhost` y reconoce la clave `service-discovery.consul-host`. El archivo actual escribe `service-discovery.consul.host`. Si se usa un agente remoto, hay que corregir esa clave en los bloques de descubrimiento además de configurar `CONSUL_HOST` para el registro.
 
-`API_AUTHORS_URL` permite cambiar la lista desde el entorno de `app-books`. El valor es una lista de direcciones `host:puerto` separadas por comas. Stork toma las direcciones de esa lista y puede seleccionar una aunque el proceso correspondiente esté detenido. Las llamadas HTTP a esa instancia pueden fallar hasta que vuelva a responder.
+Al iniciar una tercera instancia en `8072`, Consul puede incorporarla al descubrimiento una vez registrada y con el chequeo pasando. Consulta `/books/test` varias veces para observar la selección. El listado y la ruta de prueba seleccionan una instancia sin enviarle una petición HTTP. El detalle por ISBN sí realiza una llamada a autores.
+
+El archivo también declara `costumer-api` con destino `app-costumers`. Spring Boot registra `app-customers` y el código de libros todavía carece de un cliente o endpoint de prueba para ese servicio. [Guía de clientes](../app-customers/README.md)
 
 ## Registro en Consul
 
-Durante el arranque, `BooksLifeCycle` intenta registrar el servicio `app-books` con el identificador `app-books-127.0.0.1:8080` y anuncia la dirección `127.0.0.1:8080` con la configuración predeterminada. Al detener Quarkus, intenta retirar la instancia si se registró correctamente. El registro está pensado para la práctica local, donde el consumidor puede acceder al servicio por esa dirección. [Código del ciclo de vida](src/main/java/com/programacion/distribuida/books/BooksLifeCycle.java)
+`BooksLifeCycle` registra `app-books-<hostname>:<puerto>` y configura un chequeo HTTP a `http://<hostname>:<puerto>/ping` cada 10 segundos. `GET /ping` devuelve `pong`. Al detener Quarkus, el ciclo de vida intenta retirar la instancia. Consul debe poder resolver el hostname y acceder al puerto anunciado. [Código del ciclo de vida](src/main/java/com/programacion/distribuida/books/BooksLifeCycle.java)
 
-El agente Consul se ejecuta por separado del Compose de PostgreSQL y Adminer. La configuración apunta a `127.0.0.1:8500` y admite las variables `CONSUL_HOST` y `CONSUL_PORT`. Si el agente no está disponible, el ciclo de vida de libros escribe el fallo en consola y la aplicación sigue arrancando. El registro requiere un puerto HTTP fijo. La práctica de balanceo usa la lista estática, independientemente del registro. [Configuración de MicroProfile](src/main/resources/META-INF/microprofile-config.properties)
-
-Con el agente disponible y `app-books` iniciado, listar sus registros y buscar `app-books`.
+El agente se ejecuta por separado del Compose de PostgreSQL y Adminer. El registro usa `127.0.0.1:8500` por defecto y admite `CONSUL_HOST` y `CONSUL_PORT`. Verifica el estado HTTP y el registro con estas consultas.
 
 ```bash
-curl -fsS http://localhost:8500/v1/agent/services
+curl -fsS http://localhost:8080/ping
+curl -fsS http://localhost:8500/v1/health/checks/app-books
+curl -fsS 'http://localhost:8500/v1/health/node/<nombre-del-nodo>'
 ```
+
+Sustituye `<nombre-del-nodo>` por el nombre que aparece en Consul antes de ejecutar la tercera consulta. **Service health** refleja los chequeos de la instancia. **Node health** refleja los chequeos del nodo de Consul.
 
 ## Arranque paso a paso
 
@@ -127,7 +127,7 @@ Ejecutar los comandos desde la raíz del repositorio `Programacion-Distribuida`.
 
    Esperar a que PostgreSQL acepte conexiones. Se usa `5434` en el equipo para evitar el `5433` de la práctica `web03`. Adminer se publica en `http://localhost:9091`; su puerto interno 8080 no ocupa el puerto HTTP de libros.
 
-3. Ejecutar `bash gradlew :app-authors:quarkusBuild` para generar `app-authors/build/quarkus-app/`. Arrancar la primera instancia en `8070` y la segunda en `8071`, cada una en su propia terminal. [Comandos para ejecutar el JAR](../app-authors/README.md#empaquetar-y-ejecutar-fuera-del-modo-de-desarrollo)
+3. Iniciar un agente Consul local en el puerto `8500`. Ejecutar `bash gradlew :app-authors:quarkusBuild` para generar `app-authors/build/quarkus-app/`. Arrancar la primera instancia en `8070` y la segunda en `8071`, cada una en su propia terminal. [Comandos para ejecutar el JAR](../app-authors/README.md#empaquetar-y-ejecutar-fuera-del-modo-de-desarrollo)
 
    Flyway prepara la base compartida en el primer arranque y aplica las migraciones pendientes en los siguientes. Si la base tiene tablas creadas manualmente y carece de historial, seguir el flujo de baseline antes de iniciar ambas instancias. [Base inicializada manualmente](../app-authors/README.md#base-inicializada-manualmente)
 
@@ -159,7 +159,7 @@ El Compose actual no declara un volumen con nombre. Conservar los contenedores y
    done
    ```
 
-   En la prueba local, las respuestas `Selected instance: localhost:<puerto>` alternaron entre `8070` y `8071`. El primer puerto puede variar si hubo solicitudes previas. Esta ruta puede mostrar una dirección aunque la instancia esté detenida.
+   Con ambas instancias disponibles, las respuestas deben alternar entre `8070` y `8071`. El primer puerto depende del orden de descubrimiento y de las solicitudes previas.
 
 2. Repetir la consulta por ISBN para probar el envío de tráfico. Cada petición a `app-books` llama por HTTP a `/authors/find/978-0134686097` en la instancia elegida.
 
@@ -167,7 +167,7 @@ El Compose actual no declara un volumen con nombre. Conservar los contenedores y
    curl -fsS -w '\n' http://localhost:8080/books/978-0134686097
    ```
 
-   Con los datos de ejemplo, el detalle devuelve `inventorySold: 10`, `inventorySupplied: 50` y los autores con IDs `1` y `5`. El último sufijo de cada nombre identifica el puerto que atendió esa petición. Las consultas por ISBN pueden guardar esos sufijos en la base de datos y acumularlos en llamadas sucesivas. [Comportamiento de app-authors](../app-authors/README.md#api-y-persistencia-de-autores)
+   El título de detalle termina en `(8080)` cuando libros escucha en el puerto predeterminado. Para saber qué instancia de autores recibió la llamada, revisa los registros de las instancias. Las consultas por ISBN pueden guardar sufijos en los nombres de los autores y acumularlos en llamadas sucesivas. [Comportamiento de app-authors](../app-authors/README.md#api-y-persistencia-de-autores)
 
 3. Comprobar el listado y un ISBN que no existe.
 
@@ -176,7 +176,7 @@ El Compose actual no declara un volumen con nombre. Conservar los contenedores y
    curl -i http://localhost:8080/books/isbn-inexistente
    ```
 
-   Con la carga de ejemplo, el listado devuelve cinco libros. El ISBN inexistente devuelve `404` si la consulta a autores se completa. El listado también hace una llamada por cada libro a `app-authors`.
+   Con la carga de ejemplo, el listado devuelve cinco libros. El ISBN inexistente devuelve `404` si la consulta a autores se completa. Cada petición al listado consume un turno de Stork y usa el mismo puerto de autores para todos sus títulos.
 
 ## Compilar y empaquetar
 
@@ -193,7 +193,7 @@ java -jar app-authors/build/quarkus-app/quarkus-run.jar
 Con la primera instancia lista, iniciar la segunda en otra terminal.
 
 ```bash
-java -jar -Dquarkus.http.port=8071 app-authors/build/quarkus-app/quarkus-run.jar
+java -Dquarkus.http.port=8071 -jar app-authors/build/quarkus-app/quarkus-run.jar
 ```
 
 Cuando ambas instancias respondan, iniciar el JAR de libros en otra terminal.
@@ -202,4 +202,4 @@ Cuando ambas instancias respondan, iniciar el JAR de libros en otra terminal.
 java -jar app-books/build/quarkus-app/quarkus-run.jar
 ```
 
-Para distribuir cada servicio, copiar su carpeta `build/quarkus-app/` completa con el JAR y sus dependencias. Configurar la conexión a PostgreSQL y la lista estática de autores según el entorno de despliegue.
+Para distribuir cada servicio, copiar su carpeta `build/quarkus-app/` completa con el JAR y sus dependencias. Configurar la conexión a PostgreSQL y la conexión a Consul según el entorno de despliegue.
