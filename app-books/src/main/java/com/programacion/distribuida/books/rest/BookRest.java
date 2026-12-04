@@ -26,12 +26,15 @@ public class BookRest {
 
     @GET
     public List<BookDto> findAll() {
-            return bookService.findAll();
-        }
+        List<BookDto> books = bookService.findAll();
+        int port = selectAuthorInstance().getPort();
+        books.forEach(book -> book.setTitle("%s (%d)".formatted(book.getTitle(), port)));
+        return books;
+    }
 
     @GET
     @Path("/{isbn}")
-    public Response getBYId(@PathParam("isbn") String isbn) {
+    public Response getById(@PathParam("isbn") String isbn) {
         return bookService.findByIdOptional(isbn)
                 .map(Response::ok)
                 .orElse(Response.status(Response.Status.NOT_FOUND))
@@ -41,6 +44,15 @@ public class BookRest {
     @GET
     @Path("/test")
     public String test() {
+        ServiceInstance serviceInstance = selectAuthorInstance();
+        var ser = "Selected instance: %s:%d".formatted(serviceInstance.getHost(), serviceInstance.getPort());
+
+        System.out.println(ser);
+
+        return ser;
+    }
+
+    private ServiceInstance selectAuthorInstance() {
         Stork stork = Stork.getInstance();
 
         // imprimir el contenido del registro de servicios
@@ -64,13 +76,7 @@ public class BookRest {
 
         List<ServiceInstance> instances = service.getInstances().await().indefinitely();
 
-        ServiceInstance serviceInstance = service.getLoadBalancer().selectServiceInstance(instances);
-
-        var ser = "Selected instance: %s:%d".formatted(serviceInstance.getHost(), serviceInstance.getPort());
-
-        System.out.println(ser);
-
-        return ser;
+        return service.getLoadBalancer().selectServiceInstance(instances);
     }
 
 }

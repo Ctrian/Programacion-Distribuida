@@ -40,9 +40,6 @@ public class BookServiceImpl implements BookService {
     public List<BookDto> findAll() {
         return bookRepository.streamAll()
                 .map(this::toDto)
-                .peek(it -> {
-                    var authors = authorRestClient.findByBook(it.getIsbn());
-                })
                 .toList();
     }
 
