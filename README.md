@@ -2,6 +2,108 @@
 
 Proyecto Gradle con seis módulos. `web01`, `web02` y `web03` se ejecutan de forma independiente. `app-authors` y `app-books` forman el ejemplo integrado de servicios Quarkus con PostgreSQL compartido. `app-customers` introduce Spring Boot y el registro automático en Consul. [Estado de los módulos](#estado-del-proyecto)
 
+## Ejecutar desde la terminal de Ubuntu
+
+Puedes compilar y ejecutar el proyecto desde Bash sin abrir IntelliJ IDEA. Para la práctica de autores y libros necesitarás un JDK 25 completo, Docker con Compose y el binario de Consul. Mantén Consul y cada aplicación en una terminal distinta para ver sus registros y detenerlos por separado.
+
+### Preparar el JDK y el directorio de trabajo
+
+Para los comandos de Gradle, Java y Docker Compose, sitúate en `Programacion-Distribuida`, donde está `gradlew`. Si estás en `app-authors` o en otro módulo directamente debajo de la raíz, vuelve con `cd ..`.
+
+Puedes reutilizar un JDK descargado por IntelliJ sin abrir el IDE. Usa `ls ~/.jdks` para ver los que tienes y ajusta la ruta del ejemplo a tu instalación. Si instalaste el JDK 25 por otro medio, usa su directorio en `JAVA_HOME`.
+
+```bash
+export JAVA_HOME="$HOME/.jdks/jbr-25.0.5.1"
+export PATH="$JAVA_HOME/bin:$PATH"
+java -version
+javac -version
+```
+
+Ambos comandos deben mostrar la versión 25. Los `export` se aplican a la terminal actual. Repite la configuración en cada terminal nueva donde vayas a usar Gradle o Java si el JDK 25 aún no está seleccionado.
+
+### Iniciar Consul
+
+Abre una terminal en la carpeta donde está el ejecutable `consul` y ejecuta el agente en modo de desarrollo para la práctica local. Déjalo abierto mientras uses los servicios.
+
+```bash
+./consul agent -dev
+```
+
+Desde otra terminal, comprueba que el agente responda en el puerto `8500`. La respuesta debe contener la dirección del líder.
+
+```bash
+curl -fsS http://localhost:8500/v1/status/leader
+```
+
+### Levantar PostgreSQL y Adminer
+
+Desde la raíz del repositorio, indica la ruta del Compose de `app-authors` y espera a que `pg_isready` confirme que PostgreSQL acepta conexiones.
+
+```bash
+docker compose -f app-authors/docker-compose.yml up -d
+docker compose -f app-authors/docker-compose.yml ps
+docker compose -f app-authors/docker-compose.yml exec -T authors pg_isready -U postgres -d books-db
+```
+
+Si abres la terminal dentro de `app-authors`, puedes usar `docker compose up -d`. El servicio `authors` de este Compose es el contenedor de PostgreSQL. El servidor Java se inicia en el paso siguiente.
+
+### Iniciar los servicios de autores y libros
+
+Si la base tiene tablas creadas manualmente y carece de historial de Flyway, sigue el flujo de baseline antes de iniciar autores. [Base inicializada manualmente](app-authors/README.md#base-inicializada-manualmente)
+
+Empaqueta `app-authors` desde la raíz. Repite `quarkusBuild` cuando cambies el código y quieras actualizar el JAR.
+
+```bash
+bash gradlew :app-authors:quarkusBuild
+```
+
+Para seleccionar el JDK solo durante la compilación, puedes ejecutar `JAVA_HOME="$HOME/.jdks/jbr-25.0.5.1" bash gradlew :app-authors:quarkusBuild`.
+
+Inicia la primera instancia en `8070`. Si ya está en ejecución y responde en ese puerto, puedes usarla.
+
+```bash
+java -jar app-authors/build/quarkus-app/quarkus-run.jar
+```
+
+Cuando la primera instancia responda a `curl -fsS http://localhost:8070/ping`, inicia la segunda en otra terminal para probar el balanceo. Puedes reutilizar el mismo JAR para una tercera instancia con `-Dquarkus.http.port=8072`.
+
+```bash
+java -Dquarkus.http.port=8071 -jar app-authors/build/quarkus-app/quarkus-run.jar
+```
+
+Comprueba que Consul devuelva las dos instancias sanas.
+
+```bash
+curl -fsS 'http://localhost:8500/v1/health/service/app-authors?passing=true'
+```
+
+Inicia `app-books` en otra terminal. Libros escucha en `8080` y `-Ddebug=false` desactiva el puerto de depuración de Quarkus para esa ejecución.
+
+```bash
+bash gradlew :app-books:quarkusDev -Ddebug=false --console=plain
+```
+
+Repite la consulta a `/books/test` para ver cómo se alternan las instancias elegidas. La consulta por ISBN prueba la llamada HTTP de libros a autores. [Pruebas de selección y tráfico](app-books/README.md#probar-la-selección-y-el-tráfico)
+
+```bash
+curl -fsS -w '\n' http://localhost:8080/books/test
+curl -fsS -w '\n' http://localhost:8080/books/978-0134686097
+```
+
+### Revisar y detener procesos
+
+Usa `Ctrl+C` en la terminal de cada aplicación y del agente Consul. Cuando las aplicaciones hayan dejado de usar PostgreSQL, ejecuta `docker compose -f app-authors/docker-compose.yml stop` desde la raíz para pausar la práctica y conservar los contenedores. Haz un respaldo de los datos que quieras conservar antes de quitar los contenedores con `down`, ya que el Compose no declara un volumen con nombre para la base.
+
+| Comando o atajo | Para qué sirve |
+| --- | --- |
+| `docker ps` / `docker ps -a` | Lista los contenedores activos o todos, incluidos los detenidos. |
+| `docker stop <nombre>` | Detiene el contenedor cuyo nombre indiques. |
+| `docker compose -f app-authors/docker-compose.yml down` | Detiene y elimina los contenedores y las redes de ese Compose. Dentro de `app-authors`, equivale a `docker compose down`. |
+| `ps aux \| grep -i java` | Busca procesos Java y muestra su PID. |
+| `kill <PID>` | Envía una señal de terminación al proceso indicado. Comprueba el PID antes de usarlo. |
+| `ss -tulpn` | Muestra los puertos TCP y UDP en escucha y, cuando tienes permisos, los procesos asociados. |
+| `Ctrl+L` | Limpia la pantalla de Bash. |
+
 ## Práctica 1: web01 — REST y despliegue WAR
 
 Aplicación Java que expone un saludo por HTTP mediante Jakarta REST y se empaqueta con Gradle como WAR para desplegarse en un servidor externo.
@@ -71,46 +173,7 @@ API de consulta de libros e inventario con Java 25, Jakarta REST, JSON-B y Panac
 
 ### Arrancar autores y libros
 
-Con un agente Consul activo en `localhost:8500`, iniciar PostgreSQL desde la raíz del repositorio y comprobar que acepte conexiones. Se requiere JDK 25 y Docker Compose.
-
-```bash
-docker compose -f app-authors/docker-compose.yml up -d
-docker compose -f app-authors/docker-compose.yml exec -T authors pg_isready -U postgres -d books-db
-```
-
-Si la base tiene tablas creadas manualmente y carece de historial de Flyway, seguir el flujo de baseline antes de iniciar las dos instancias. [Base inicializada manualmente](app-authors/README.md#base-inicializada-manualmente)
-
-Ejecutar primero la tarea `quarkusBuild` de `app-authors`. Genera `app-authors/build/quarkus-app/` con `quarkus-run.jar` y sus dependencias. Repetir la tarea para incorporar los cambios de código al JAR.
-
-```bash
-bash gradlew :app-authors:quarkusBuild
-```
-
-Iniciar la primera instancia de autores en una terminal. Si ya responde en `8070`, usar esa instancia.
-
-```bash
-java -jar app-authors/build/quarkus-app/quarkus-run.jar
-```
-
-Cuando la primera esté lista, iniciar la segunda desde otra terminal. Ambas usan la misma base de datos.
-
-```bash
-java -Dquarkus.http.port=8071 -jar app-authors/build/quarkus-app/quarkus-run.jar
-```
-
-Comprueba que las instancias de autores aparezcan sanas en Consul con `curl -fsS "http://localhost:8500/v1/health/service/app-authors?passing=true"`. Puedes iniciar una tercera instancia con `-Dquarkus.http.port=8072` usando el mismo build.
-
-Iniciar `app-books` en otra terminal.
-
-```bash
-bash gradlew :app-books:quarkusDev -Ddebug=false --console=plain
-```
-
-Repetir la siguiente consulta para ver cómo se alternan los puertos elegidos. Para probar la llamada HTTP completa desde libros hacia autores, consultar el detalle por ISBN. [Pruebas de selección y tráfico](app-books/README.md#probar-la-selección-y-el-tráfico)
-
-```bash
-curl -sS -w '\n' http://localhost:8080/books/test
-```
+El flujo de terminal incluye la preparación del JDK, el arranque de Consul y PostgreSQL, y las comprobaciones de ambas APIs. [Ejecutar desde la terminal de Ubuntu](#ejecutar-desde-la-terminal-de-ubuntu)
 
 | Proceso | Puerto en el equipo |
 | --- | ---: |
