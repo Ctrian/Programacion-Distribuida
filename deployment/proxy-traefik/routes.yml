@@ -1,0 +1,39 @@
+http:
+  routers:
+    authors:
+      entryPoints: [http]
+      rule: 'PathPrefix(`/app-authors/`)'
+      middlewares: [strip-authors-prefix]
+      service: authors
+    books:
+      entryPoints: [http]
+      rule: 'PathPrefix(`/app-books/`)'
+      middlewares: [strip-books-prefix]
+      service: books
+
+  # StripPrefix cumple el papel de handle_path en el Caddyfile.
+  middlewares:
+    strip-authors-prefix:
+      stripPrefix:
+        prefixes: [/app-authors]
+    strip-books-prefix:
+      stripPrefix:
+        prefixes: [/app-books]
+
+  services:
+    authors:
+      # Traefik reparte por turnos entre las réplicas disponibles de esta lista.
+      loadBalancer:
+        healthCheck:
+          path: /ping
+          interval: 10s
+        servers:
+          - url: http://127.0.0.1:8070
+          - url: http://127.0.0.1:8071
+    books:
+      loadBalancer:
+        healthCheck:
+          path: /ping
+          interval: 10s
+        servers:
+          - url: http://127.0.0.1:8080

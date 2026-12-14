@@ -90,6 +90,10 @@ curl -fsS -w '\n' http://localhost:8080/books/test
 curl -fsS -w '\n' http://localhost:8080/books/978-0134686097
 ```
 
+### Probar los proxies de la práctica
+
+Con las APIs en ejecución, puedes acceder a ellas por Caddy en `9090` o por Traefik en `7070`. La guía muestra cómo arrancar ambos en Linux, seguir las rutas en el panel de Traefik y distinguir el balanceo del proxy de la selección de Stork. [Práctica de Caddy y Traefik](deployment/README.md)
+
 ### Revisar y detener procesos
 
 Usa `Ctrl+C` en la terminal de cada aplicación y del agente Consul. Cuando las aplicaciones hayan dejado de usar PostgreSQL, ejecuta `docker compose -f app-authors/docker-compose.yml stop` desde la raíz para pausar la práctica y conservar los contenedores. Haz un respaldo de los datos que quieras conservar antes de quitar los contenedores con `down`, ya que el Compose no declara un volumen con nombre para la base.

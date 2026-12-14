@@ -1,0 +1,34 @@
+{
+	auto_https off
+}
+
+:9090 {
+	# El proxy y las apps de la práctica se ejecutan en la misma máquina.
+	bind 127.0.0.1
+
+	log {
+		output file caddy-access.log
+		format console
+	}
+
+	# /app-authors/authors se reenvía como /authors a una de las dos réplicas.
+	handle_path /app-authors/* {
+		reverse_proxy http://127.0.0.1:8070 http://127.0.0.1:8071 {
+			lb_policy round_robin
+			health_uri /ping
+			health_interval 10s
+		}
+	}
+
+	# /app-books/books se reenvía como /books. El ZIP ya pedía /ping en libros.
+	handle_path /app-books/* {
+		reverse_proxy http://127.0.0.1:8080 {
+			health_uri /ping
+			health_interval 10s
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}

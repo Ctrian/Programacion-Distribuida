@@ -1,0 +1,19 @@
+api:
+  # El panel queda accesible sin autenticación en la interfaz local de la práctica.
+  insecure: true
+  dashboard: true
+
+entryPoints:
+  http:
+    address: '127.0.0.1:7070'
+  traefik:
+    address: '127.0.0.1:8888'
+
+# El ZIP solo incluía los puertos y el panel. El proveedor carga las rutas comparables a Caddy.
+providers:
+  file:
+    filename: routes.yml
+
+accessLog:
+  # ServiceURL muestra la instancia que atendió la petición en la terminal de Traefik.
+  format: json

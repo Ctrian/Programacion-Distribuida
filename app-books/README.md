@@ -51,7 +51,7 @@ La clase `org.example.Main` es un ejemplo de consola del IDE; no inicia la API. 
 | `GET /books` | Lista JSON con inventario y el puerto de autores seleccionado en el `title` de todos los libros. |
 | `GET /books/{isbn}` | Devuelve un objeto `Book` al que se asignan el ISBN y el título con el puerto local de libros. Devuelve 404 para un ISBN ausente si la consulta a autores se completa. |
 | `GET /books/test` | Devuelve `Selected instance: <host>:<puerto>` sin enviar una petición HTTP a autores. |
-| `GET /ping` | Devuelve `pong` para el chequeo de Consul. |
+| `GET /ping` | Devuelve `pong` para los chequeos de Consul, Caddy y Traefik. |
 
 El listado devuelve `inventorySold` (unidades vendidas) e `inventorySupplied` (unidades suministradas). Cuando falta la fila de `inventory`, los dos campos valen `0`. Las existencias disponibles se calculan restando `inventorySold` de `inventorySupplied`. Con los datos de ejemplo, *Effective Java* tiene 50 unidades suministradas, 10 vendidas y 40 disponibles.
 
@@ -86,7 +86,7 @@ El cliente REST usa `stork://app-authors` para enviar `GET /authors/find/{isbn}`
 
 El proveedor de Stork usa por defecto `localhost` y reconoce la clave `service-discovery.consul-host`. El archivo actual escribe `service-discovery.consul.host`. Si se usa un agente remoto, hay que corregir esa clave en los bloques de descubrimiento además de configurar `CONSUL_HOST` para el registro.
 
-Al iniciar una tercera instancia en `8072`, Consul puede incorporarla al descubrimiento una vez registrada y con el chequeo pasando. Consulta `/books/test` varias veces para observar la selección. El listado y la ruta de prueba seleccionan una instancia sin enviarle una petición HTTP. El detalle por ISBN sí realiza una llamada a autores.
+Al iniciar una tercera instancia en `8072`, Consul puede incorporarla al descubrimiento una vez registrada y con el chequeo pasando. Consulta `/books/test` varias veces para observar la selección. El listado y la ruta de prueba seleccionan una instancia sin enviarle una petición HTTP. El detalle por ISBN sí realiza una llamada a autores. [Probar el tráfico por Caddy o Traefik](../deployment/README.md)
 
 El archivo también declara `costumer-api` con destino `app-costumers`. Spring Boot registra `app-customers` y el código de libros todavía carece de un cliente o endpoint de prueba para ese servicio. [Guía de clientes](../app-customers/README.md)
 
