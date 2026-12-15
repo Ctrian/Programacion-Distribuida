@@ -48,14 +48,14 @@ La clase `org.example.Main` es un ejemplo de consola del IDE; no inicia la API. 
 
 | Endpoint | Resultado |
 | --- | --- |
-| `GET /books` | Lista JSON con inventario y el puerto de autores seleccionado en el `title` de todos los libros. |
-| `GET /books/{isbn}` | Devuelve un objeto `Book` al que se asignan el ISBN y el título con el puerto local de libros. Devuelve 404 para un ISBN ausente si la consulta a autores se completa. |
+| `GET /books` | Lista JSON con inventario y autores. Libros consulta `app-authors` una vez por cada ISBN. |
+| `GET /books/{isbn}` | Devuelve el libro con su inventario y autores, o `404` si el ISBN no existe. |
 | `GET /books/test` | Devuelve `Selected instance: <host>:<puerto>` sin enviar una petición HTTP a autores. |
 | `GET /ping` | Devuelve `pong` para los chequeos de Consul, Caddy y Traefik. |
 
 El listado devuelve `inventorySold` (unidades vendidas) e `inventorySupplied` (unidades suministradas). Cuando falta la fila de `inventory`, los dos campos valen `0`. Las existencias disponibles se calculan restando `inventorySold` de `inventorySupplied`. Con los datos de ejemplo, *Effective Java* tiene 50 unidades suministradas, 10 vendidas y 40 disponibles.
 
-El servicio de detalle consulta los autores incluso antes de comprobar si existe el ISBN. El recurso REST transforma el DTO de detalle en un objeto `Book` al que asigna ISBN y título. El inventario y los autores del DTO quedan fuera de la respuesta de detalle. Si falla la llamada a autores, también puede fallar la consulta de libros.
+El detalle busca el ISBN en PostgreSQL antes de consultar autores. El listado y el detalle de un libro encontrado dependen de que responda la API de autores.
 
 Para distinguir un libro sin inventario registrado de uno con cantidades en cero, consulta la fila por `book_isbn` en PostgreSQL. Usa las [consultas SQL de inventario](../docs/sql-inventario-libros.md#consultas-para-comprobar-la-carga). La API de libros ofrece consultas de lectura y la columna `version` existe en SQL sin un mapeo `@Version` en Java.
 
@@ -84,11 +84,11 @@ Las credenciales son valores de práctica local. Para otra conexión se pueden u
 
 El cliente REST usa `stork://app-authors` para enviar `GET /authors/find/{isbn}`. Stork descubre las instancias en Consul, configura un período de refresco de 5 segundos y aplica `round-robin`. La configuración activa está en [application.properties](src/main/resources/application.properties).
 
-El proveedor de Stork usa por defecto `localhost` y reconoce la clave `service-discovery.consul-host`. El archivo actual escribe `service-discovery.consul.host`. Si se usa un agente remoto, hay que corregir esa clave en los bloques de descubrimiento además de configurar `CONSUL_HOST` para el registro.
+El registro de libros y el descubrimiento de autores usan `consul.host` y `consul.port`. En Stork, esos valores se pasan mediante `service-discovery.consul-host` y `service-discovery.consul-port`.
 
-Al iniciar una tercera instancia en `8072`, Consul puede incorporarla al descubrimiento una vez registrada y con el chequeo pasando. Consulta `/books/test` varias veces para observar la selección. El listado y la ruta de prueba seleccionan una instancia sin enviarle una petición HTTP. El detalle por ISBN sí realiza una llamada a autores. [Probar el tráfico por Caddy o Traefik](../deployment/README.md)
+Al iniciar una tercera instancia en `8072`, Consul puede incorporarla al descubrimiento una vez registrada y con el chequeo pasando. Consulta `/books/test` varias veces para observar la selección sin enviarle una petición HTTP a autores. Los endpoints de listado y detalle sí llaman a autores. [Probar el tráfico por Caddy o Traefik](../deployment/README.md)
 
-El archivo también declara `costumer-api` con destino `app-costumers`. Spring Boot registra `app-customers` y el código de libros todavía carece de un cliente o endpoint de prueba para ese servicio. [Guía de clientes](../app-customers/README.md)
+El archivo también declara `customers-api` con el nombre `app-customers` que registra Spring Boot. Ese bloque queda preparado para cuando se incorpore un cliente REST de clientes. [Guía de clientes](../app-customers/README.md)
 
 ## Registro en Consul
 
@@ -167,7 +167,7 @@ El Compose actual no declara un volumen con nombre. Conservar los contenedores y
    curl -fsS -w '\n' http://localhost:8080/books/978-0134686097
    ```
 
-   El título de detalle termina en `(8080)` cuando libros escucha en el puerto predeterminado. Para saber qué instancia de autores recibió la llamada, revisa los registros de las instancias. Las consultas por ISBN pueden guardar sufijos en los nombres de los autores y acumularlos en llamadas sucesivas. [Comportamiento de app-authors](../app-authors/README.md#api-y-persistencia-de-autores)
+   El nombre de cada autor termina con el puerto de la instancia que atendió la llamada. El sufijo pertenece a la respuesta de `app-authors`. [Comportamiento de app-authors](../app-authors/README.md#api-y-persistencia-de-autores)
 
 3. Comprobar el listado y un ISBN que no existe.
 
@@ -176,7 +176,7 @@ El Compose actual no declara un volumen con nombre. Conservar los contenedores y
    curl -i http://localhost:8080/books/isbn-inexistente
    ```
 
-   Con la carga de ejemplo, el listado devuelve cinco libros. El ISBN inexistente devuelve `404` si la consulta a autores se completa. Cada petición al listado consume un turno de Stork y usa el mismo puerto de autores para todos sus títulos.
+   Con la carga de ejemplo, el listado devuelve cinco libros y realiza cinco llamadas a autores. Las llamadas consecutivas pueden llegar a distintas réplicas. El ISBN inexistente devuelve `404` antes de llamar a autores.
 
 ## Compilar y empaquetar
 

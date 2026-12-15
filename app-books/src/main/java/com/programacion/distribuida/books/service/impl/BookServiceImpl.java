@@ -2,7 +2,6 @@ package com.programacion.distribuida.books.service.impl;
 
 import com.programacion.distribuida.books.clients.AuthorRestClient;
 import com.programacion.distribuida.books.db.Book;
-import com.programacion.distribuida.books.dtos.AuthorDto;
 import com.programacion.distribuida.books.dtos.BookDto;
 import com.programacion.distribuida.books.repo.BookRepository;
 import com.programacion.distribuida.books.service.BookService;
@@ -27,30 +26,27 @@ public class BookServiceImpl implements BookService {
         this.authorRestClient = authorRestClient;
     }
 
-    private BookDto toDto(Book book) {
+    private BookDto toDtoWithAuthors(Book book) {
+        // Cada llamada sale de app-books hacia la instancia de app-authors que elige Stork.
         return BookDto.builder()
                 .isbn(book.getIsbn())
                 .title(book.getTitle())
                 .price(book.getPrice())
                 .inventorySold(book.getInventory()!=null? book.getInventory().getSold():0)
                 .inventorySupplied(book.getInventory()!=null? book.getInventory().getSupplied():0)
+                .authors(authorRestClient.findByBook(book.getIsbn()))
                 .build();
     }
 
     public List<BookDto> findAll() {
         return bookRepository.streamAll()
-                .map(this::toDto)
+                .map(this::toDtoWithAuthors)
                 .toList();
     }
 
     public Optional<BookDto> findByIdOptional(String isbn) {
-        List<AuthorDto> authors = authorRestClient.findByBook(isbn);
-
+        // Un ISBN inexistente devuelve 404 sin hacer una llamada innecesaria a autores.
         return bookRepository.findByIdOptional(isbn)
-                .map(this::toDto)
-                .map(it -> {
-                    it.setAuthors(authors);
-                    return it;
-                });
+                .map(this::toDtoWithAuthors);
     }
 }

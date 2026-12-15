@@ -67,4 +67,6 @@ done
 ```
 
 - La consulta del autor muestra `(8070)` y `(8071)` por turnos si ambas instancias están sanas. El puerto al final del nombre lo añade el propio `app-authors` a su respuesta.
+- La consulta del libro devuelve su inventario y sus autores. Los sufijos de esos autores muestran la instancia que eligió **Stork** dentro de libros. Para ver solo la selección de Stork, repite `curl -fsS -w '\n' http://127.0.0.1:8080/books/test`.
 - Si detienes una réplica de autores y dejas pasar un ciclo del chequeo de salud, las siguientes peticiones directas a autores por ambos proxies deben llegar a la réplica que sigue activa. Si arrancas una tercera en `8073`, Stork podrá descubrirla cuando esté sana en Consul. Para que los proxies también la usen, añade esa dirección a sus listas de destinos.
+- `app-customers` participa en el registro de Consul. Su estado se comprueba directamente en `http://127.0.0.1:8090/actuator/health`, si está arrancada. La práctica define rutas de proxy para autores y libros.

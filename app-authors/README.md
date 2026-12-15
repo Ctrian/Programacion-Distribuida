@@ -51,7 +51,7 @@ Ejecutar desde la raíz `Programacion-Distribuida`:
    curl -i http://localhost:8070/config
    ```
 
-   Con la carga de ejemplo se esperan cinco autores en el listado y los IDs `1` y `5` en la consulta por ISBN. `/config` devuelve un cuerpo vacío y escribe sus resultados en la consola. Un ID inexistente devuelve `404`. Las consultas de listado y por ISBN pueden guardar cambios en los nombres. [Comportamiento de las consultas](#api-y-persistencia-de-autores)
+   Con la carga de ejemplo se esperan cinco autores en el listado y los IDs `1` y `5` en la consulta por ISBN. `/config` devuelve un cuerpo vacío y escribe sus resultados en la consola. Un ID inexistente devuelve `404`. [Comportamiento de las consultas](#api-y-persistencia-de-autores)
 
 5. Para detener la API, pulsar `Ctrl+C`. Para detener los contenedores conservándolos:
 
@@ -69,12 +69,12 @@ Con ambas instancias listas, iniciar `app-books` para probar la selección de St
 | --- | --- |
 | `GET /authors` | Lista los autores como JSON y añade el puerto de la instancia a cada nombre. |
 | `GET /authors/{id}` | Devuelve el autor con el puerto de la instancia añadido al nombre en la respuesta, o `404` si el ID (`Long`) no existe. |
-| `GET /authors/find/{isbn}` | Devuelve los autores asociados al ISBN con el nombre en mayúsculas y el puerto al final, o una lista vacía si no hay coincidencias. |
+| `GET /authors/find/{isbn}` | Devuelve los autores asociados al ISBN con el puerto al final de cada nombre, o una lista vacía si no hay coincidencias. |
 | `GET /config` | Demuestra la lectura de configuración y escribe en consola. |
 | `GET /config/test2` | Consulta el catálogo de Consul y escribe las instancias de autores en consola. |
 | `GET /ping` | Devuelve `pong` para el chequeo de Consul. |
 
-El sufijo `(8070)` o `(8071)` permite identificar la instancia que atendió la consulta. En el código actual, el listado y la búsqueda por ISBN modifican entidades gestionadas por Hibernate dentro de una transacción. Los nombres pueden quedar guardados con los sufijos acumulados y aparecer así también al consultar por ID. [AuthorRest.java](src/main/java/com/programacion/distribuida/authors/rest/AuthorRest.java)
+El sufijo `(8070)` o `(8071)` permite identificar la instancia que atendió la consulta. Cada ruta crea una copia para añadir el sufijo a la respuesta sin modificar el nombre guardado. [AuthorRest.java](src/main/java/com/programacion/distribuida/authors/rest/AuthorRest.java)
 
 `Author` mapea `authors`; `BookAuthor` mapea `books_authors` y contiene una relación `@ManyToOne` hacia `Author`. Su clave compuesta contiene `booksIsbn` y `authorId`, mapeados a `books_isbn` y `authors_id`, e implementa igualdad y serialización. Los IDs de autores usan `Long`, coherente con `bigint` del SQL.
 

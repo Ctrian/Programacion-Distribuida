@@ -31,10 +31,7 @@ public class AuthorRest {
     public List<Author> getAllAuthors() {
         return authorRepository.listAll()
                 .stream()
-                .peek(author -> {
-                    var newName = "%s (%d)".formatted(author.getName(), serverPort);
-                    author.setName(newName);
-                })
+                .map(this::withInstancePort)
                 .toList();
     }
 
@@ -43,12 +40,7 @@ public class AuthorRest {
     public Response getById(@PathParam("id") Long id) {
 
         return authorRepository.findByIdOptional(id)
-                .map(author -> {
-                    var a = new Author();
-                    a.setId(author.getId());
-                    a.setName(String.format("%s (%d)", author.getName(), serverPort));
-                    return a;
-                })
+                .map(this::withInstancePort)
                 .map(Response::ok)
                 .orElse(Response.status(Response.Status.NOT_FOUND))
                 .build();
@@ -59,11 +51,15 @@ public class AuthorRest {
     public List<Author> findByBook(@PathParam("isbn") String isbn) {
         return authorRepository.findByBook(isbn)
                 .stream()
-                .peek(author -> {
-                    var newName = "%S (%d)".formatted(author.getName(), serverPort);
-                    author.setName(newName);
-                })
+                .map(this::withInstancePort)
                 .toList();
     }
 
+    private Author withInstancePort(Author author) {
+        // El puerto identifica la réplica en el JSON. La copia evita escribir el sufijo en PostgreSQL.
+        var result = new Author();
+        result.setId(author.getId());
+        result.setName("%s (%d)".formatted(author.getName(), serverPort));
+        return result;
+    }
 }

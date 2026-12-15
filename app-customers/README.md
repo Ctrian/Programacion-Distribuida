@@ -1,54 +1,85 @@
-# app-customers — Spring Boot y Consul
+# app-customers
 
-Módulo Gradle con Java 25, Spring Boot `4.2.0`, Spring Cloud `2026.0.0`, Spring MVC y Actuator. `CustomersAppMain` inicia el servidor HTTP. La ruta disponible para comprobar el arranque es `GET /actuator/health`. Los endpoints de clientes y la persistencia están pendientes. [Configuración de Gradle](build.gradle.kts) · [Clase de arranque](src/main/java/com/programacion/distribuida/customers/CustomersAppMain.java)
+Microservicio de consulta de clientes y pedidos con Java 25, Quarkus 4.0.2 y Gradle 9.8.2 con Kotlin DSL. El módulo incluye su propio Gradle Wrapper.
 
-## Arranque con Consul
+## Preparar la base
 
-Desde la raíz del repositorio, con JDK 25 y un agente Consul disponible en `localhost:8500`, ejecutar:
+El servicio usa PostgreSQL en `localhost:5434/books-db`. Adminer permite consultar esa base en [localhost:9091](http://localhost:9091). En el entorno de clase, el usuario y la contraseña de desarrollo son `postgres`.
 
-```bash
-bash gradlew :app-customers:bootRun
-```
+1. Comprueba que las migraciones de `app-authors` ya crearon `authors`, `books`, `books_authors` e `inventory`.
+2. Si faltan las tres tablas `customer`, `purchaseorder` y `lineitem`, ejecuta [sql/customers.sql](sql/customers.sql) una vez en la opción **Comando SQL** de Adminer. El script usa los ISBN de *Effective Java* y *Head First Java* del ejemplo de clase.
+3. Si las tablas ya existen, omite el script. Hibernate conserva el esquema y los datos. Los ejemplos de abajo usan los identificadores del script.
 
-En IntelliJ IDEA también se puede ejecutar la clase `CustomersAppMain` del módulo `app-customers` con JDK 25. `application.yml` fija el puerto HTTP en `8090` y el nombre `app-customers`. Spring Cloud usa ese nombre y el puerto para generar el identificador de instancia `app-customers-8090` con la configuración predeterminada. Si aparece el error de identificador `null`, comprobar que `application.yml` esté en el classpath del módulo y que `spring.application.name` tenga valor. [Configuración de Spring Boot](src/main/resources/application.yml)
+## Compilar el módulo
 
-Desde otra terminal, consultar el estado del servidor y buscar `app-customers` en los registros del agente.
-
-```bash
-curl -fsS http://localhost:8090/actuator/health
-curl -fsS http://localhost:8500/v1/agent/services
-```
-
-Si el agente no está disponible, el registro automático hace fallar el arranque. Para iniciar únicamente el servidor local, desactivar la integración con Consul en esa ejecución.
+Usa un JDK 25 con `javac`. Desde la carpeta `app-customers`, ejecuta lo siguiente. La primera compilación necesita conexión a internet para descargar las dependencias. Las pruebas unitarias funcionan sin servidores activos.
 
 ```bash
-bash gradlew :app-customers:bootRun --args='--spring.cloud.consul.enabled=false'
+./gradlew build
 ```
 
-## Empaquetar
+## Ejecutar con los servicios de clase
+
+El agente de Consul debe estar activo. Comprueba su estado con `curl http://127.0.0.1:8500/v1/status/leader`. El puerto se puede cambiar con `CONSUL_PORT`, por ejemplo `export CONSUL_PORT=5800` en cada terminal si el agente escucha allí.
+
+En el proyecto de clase, desde la raíz `Programacion-Distribuida`, compila los servicios que proporcionan libros y autores.
 
 ```bash
-bash gradlew :app-customers:bootJar
-java -jar app-customers/build/libs/app-customers-0.0.1-SNAPSHOT.jar
+bash gradlew :app-authors:quarkusBuild :app-books:quarkusBuild --configure-on-demand
 ```
 
-## Dos instancias y chequeo de servicio
-
-Con Consul en ejecución, inicia una instancia por terminal. Cada proceso registra su propio puerto con el nombre `app-customers`.
+Ejecuta cada comando en una terminal distinta desde esa misma raíz. Para observar el balanceo, deja activas las dos instancias de libros. Con una sola también se pueden consultar los pedidos.
 
 ```bash
-bash gradlew :app-customers:bootRun --args='--server.port=8090'
-bash gradlew :app-customers:bootRun --args='--server.port=8091'
+java -jar app-authors/build/quarkus-app/quarkus-run.jar
+java -Dquarkus.http.port=8080 -Dquarkus.http.access-log.enabled=true -jar app-books/build/quarkus-app/quarkus-run.jar
+java -Dquarkus.http.port=8081 -Dquarkus.http.access-log.enabled=true -jar app-books/build/quarkus-app/quarkus-run.jar
 ```
 
-Spring Cloud Consul configura por defecto un chequeo HTTP a `/actuator/health` cada 10 segundos. Comprueba ambas instancias y consulta las que Consul considera sanas.
+En otra terminal, desde la carpeta `app-customers` ya compilada, inicia el servicio.
 
 ```bash
-curl -fsS http://localhost:8090/actuator/health
-curl -fsS http://localhost:8091/actuator/health
-curl -fsS 'http://localhost:8500/v1/health/service/app-customers?passing=true'
+java -jar build/quarkus-app/quarkus-run.jar
 ```
 
-## Estado del balanceo hacia clientes
+Con el ZIP extraído puedes iniciar este módulo del mismo modo. Los servicios de autores y libros se ejecutan por separado. En modo de desarrollo también puedes usar `./gradlew quarkusDev`.
 
-El registro de varias instancias permite que un consumidor las descubra por nombre. Los endpoints de clientes y el consumidor con round-robin están pendientes. En `app-books`, el bloque `costumer-api` apunta a `app-costumers`; para integrarlo debe apuntar al nombre registrado `app-customers` y un cliente o endpoint de prueba debe usar ese servicio de Stork. El round-robin que ya se puede probar en libros corresponde a autores. [Configuración de libros](../app-books/src/main/resources/application.properties)
+## Comprobar la API
+
+Espera unos segundos para que Consul verifique las instancias. Ejecuta estas consultas en otra terminal.
+
+```bash
+curl -sS http://localhost:8090/ping
+curl -sS http://localhost:8090/customers
+curl -sS http://localhost:8090/customers/1
+curl -sS http://localhost:8090/customers/2
+curl -i http://localhost:8090/customers/999
+```
+
+| Consulta | Resultado con los datos de ejemplo |
+| --- | --- |
+| `/ping` | Devuelve `pong`. Consul comprueba esta ruta cada cinco segundos. |
+| `/customers` | Lista a Ana Pérez y Luis Torres con su identificador y correo. |
+| `/customers/1` | Muestra el pedido 101, total 130, dos ejemplares de *Effective Java* y uno de *Head First Java*. |
+| `/customers/2` | Devuelve el cliente con `"orders":[]`. |
+| `/customers/999` | Devuelve HTTP 404 porque el cliente no existe. |
+
+## Verificar Consul y Stork
+
+```bash
+curl -sS 'http://127.0.0.1:8500/v1/health/service/app-customers?passing=true'
+curl -sS 'http://127.0.0.1:8500/v1/health/service/app-books?passing=true'
+for i in 1 2 3 4; do curl -sS http://localhost:8090/customers/test; echo; done
+```
+
+La primera consulta debe incluir el puerto 8090. La segunda debe incluir 8080 y 8081. Con ambas instancias sanas, la ruta de diagnóstico muestra por turnos qué instancia elige Stork. Para comprobar tráfico real, vuelve a consultar `/customers/1` y busca `GET /books/` en las dos terminales de libros. El puerto que acompaña al nombre del autor identifica a `app-authors`.
+
+Detén `app-customers` con Ctrl+C. Repite la consulta de Consul para comprobar que el servicio se retiró. Si era la única instancia, el resultado será `[]`.
+
+## Configuración y flujo de datos
+
+[application.properties](src/main/resources/application.properties) define los valores locales. Puedes cambiar la conexión con `CUSTOMERS_DB_URL`, `CUSTOMERS_DB_USERNAME` y `CUSTOMERS_DB_PASSWORD`. Para otra instancia usa `QUARKUS_HTTP_PORT`. Configura `CONSUL_HOST` y `CONSUL_PORT` para localizar el agente y `CUSTOMERS_ADDRESS` para indicar la dirección donde el agente puede comprobar el servicio.
+
+Los repositorios Panache consultan clientes, pedidos y líneas. Para cada ISBN distinto del pedido, el cliente REST llama a `GET /books/{isbn}` mediante `stork://app-books`. Stork descubre las instancias en Consul y aplica `round-robin`. Si el detalle falla, comprueba primero `app-books` y `app-authors`. La lista de clientes y las consultas de clientes sin pedidos solo requieren la base de datos una vez iniciado el servicio.
+
+En el ejemplo de clase, el bloque `customers-api` de `app-books` apunta a `app-customers`. La consulta de pedidos usa el sentido contrario y se implementa completamente en este módulo.

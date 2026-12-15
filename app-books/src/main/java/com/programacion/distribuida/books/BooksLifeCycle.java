@@ -30,7 +30,7 @@ public class BooksLifeCycle {
     Integer consulPort;
 
     @Inject
-    @ConfigProperty(name = "quarkus.http.port", defaultValue = "8070")
+    @ConfigProperty(name = "quarkus.http.port", defaultValue = "8080")
     int appPort;
 
     @Inject
@@ -47,7 +47,7 @@ public class BooksLifeCycle {
 
     void init(@Observes StartupEvent event, Vertx vertx) {
         if (appPort == 0) {
-            System.err.println("Configura un puerto HTTP fijo para registrar app-authors en Consul");
+            System.err.println("Configura un puerto HTTP fijo para registrar app-books en Consul");
             return;
         }
 

@@ -171,7 +171,7 @@ Servicio con Quarkus, CDI, Jakarta REST, JSON-B y persistencia con Panache. Expo
 
 ## Práctica 5: app-books — libros e inventario con Quarkus
 
-API de consulta de libros e inventario con Java 25, Jakarta REST, JSON-B y Panache. Expone `GET /books` y `GET /books/{isbn}`. El detalle obtiene los autores por HTTP mediante un cliente REST que usa SmallRye Stork para elegir una instancia de `app-authors`. Stork descubre las instancias en Consul y selecciona por `round-robin`. `GET /books` añade el puerto de autores seleccionado a cada título. El detalle añade el puerto local de libros al título. `GET /books/test` muestra la dirección elegida sin llamar a `app-authors`. [Guía de app-books](app-books/README.md)
+API de consulta de libros e inventario con Java 25, Jakarta REST, JSON-B y Panache. `GET /books` y `GET /books/{isbn}` incluyen los autores de cada libro. El cliente REST pide los autores a una instancia de `app-authors` que SmallRye Stork descubre en Consul y elige por turnos. `GET /books/test` muestra la dirección elegida sin llamar a `app-authors`. [Guía de app-books](app-books/README.md)
 
 `app-books` también se registra en Consul con un chequeo HTTP a `/ping`. [Configuración de Stork](app-books/README.md#balanceo-con-smallrye-stork) · [Registro de libros en Consul](app-books/README.md#registro-en-consul)
 
