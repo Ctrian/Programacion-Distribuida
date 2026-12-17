@@ -28,6 +28,13 @@
 		}
 	}
 
+	handle_path /app-customers/* {
+		reverse_proxy http://127.0.0.1:8090 {
+			health_uri /ping
+			health_interval 10s
+		}
+	}
+
 	handle {
 		respond 404
 	}

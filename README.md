@@ -1,10 +1,53 @@
 # Programación Distribuida
 
-Proyecto Gradle con seis módulos. `web01`, `web02` y `web03` se ejecutan de forma independiente. `app-authors` y `app-books` forman el ejemplo integrado de servicios Quarkus con PostgreSQL compartido. `app-customers` introduce Spring Boot y el registro automático en Consul. [Estado de los módulos](#estado-del-proyecto)
+Las tres primeras prácticas presentan el modelo cliente-servidor, el despliegue y la persistencia. Las tres siguientes conectan servicios Quarkus para consultar los pedidos de un cliente, sus libros y los autores. Cada guía incluye cómo ejecutar la práctica y qué resultado comprobar.
+
+| Práctica | Problema de Programación Distribuida | Prueba |
+| --- | --- | --- |
+| [1. web01](web01/README.md#compilación-y-despliegue) | Desplegar una API en un servidor externo. | Distinguir la página estática del saludo REST dentro del WAR. |
+| [2. web02](web02/README.md#ejecución-con-gradle) | Ofrecer el mismo contrato HTTP desde un proceso autónomo. | Cambiar el nombre en `/api/hola/Ana` y observar la respuesta. |
+| [3. web03](web03/README.md#preparar-postgresql) | Consultar por JDBC una base en otro proceso. | Comparar `/books` con las filas de PostgreSQL. |
+| [4. app-authors](app-authors/README.md#puertos-y-arranque-paso-a-paso) | Compartir un esquema versionado y registrar réplicas. | Localizar dos instancias sanas en Consul. |
+| [5. app-books](app-books/README.md#arranque-paso-a-paso) | Encontrar autores por nombre de servicio y repartir llamadas REST. | Comparar `/books/test` con la respuesta por ISBN. |
+| [6. app-customers](app-customers/README.md) | Combinar pedidos locales con información de otros servicios. | Consultar `/customers/1` y localizar las llamadas en las dos réplicas de libros. |
+| [Caddy y Traefik](deployment/README.md) | Dar al navegador una entrada común a varias APIs. | Comparar la misma consulta por ambos proxies y detener una réplica. |
+
+## Recorrido de un pedido
+
+Al pedir `/app-customers/customers/1`, el navegador usa **uno** de los dos proxies. El proxy elimina el prefijo y entrega `/customers/1` a clientes. Para cada ISBN distinto, el cliente REST consulta una instancia de libros, que a su vez solicita los autores.
+
+```text
+                  Navegador
+                      │
+           ┌──────────┴──────────┐
+           ▼                     ▼
+      Caddy :9090          Traefik :7070
+           │                     │
+           └──────────┬──────────┘
+                      ▼
+             app-customers :8090
+                      │
+                 REST + Stork
+           ┌──────────┴──────────┐
+           ▼                     ▼
+     app-books :8080       app-books :8081
+           └──────────┬──────────┘
+                      │
+                 REST + Stork
+           ┌──────────┴──────────┐
+           ▼                     ▼
+    app-authors :8070     app-authors :8071
+
+    Consul :8500       Registro y descubrimiento
+    PostgreSQL :5434   Base compartida books-db
+    Adminer :9091      Consulta de la base
+```
+
+Las ramas muestran las réplicas disponibles. Stork elige una por llamada. Los puertos de PostgreSQL y Adminer son los publicados en Ubuntu. [Estado de los módulos](#estado-del-proyecto)
 
 ## Ejecutar desde la terminal de Ubuntu
 
-Puedes compilar y ejecutar el proyecto desde Bash sin abrir IntelliJ IDEA. Para la práctica de autores y libros necesitarás un JDK 25 completo, Docker con Compose y el binario de Consul. Mantén Consul y cada aplicación en una terminal distinta para ver sus registros y detenerlos por separado.
+Puedes compilar y ejecutar el proyecto desde Bash sin abrir IntelliJ IDEA. Para las prácticas de autores, libros y clientes necesitarás un JDK 25 completo, Docker con Compose y el binario de Consul. Mantén Consul y cada aplicación en una terminal distinta para ver sus registros y detenerlos por separado.
 
 ### Preparar el JDK y el directorio de trabajo
 
@@ -20,6 +63,8 @@ javac -version
 ```
 
 Ambos comandos deben mostrar la versión 25. Los `export` se aplican a la terminal actual. Repite la configuración en cada terminal nueva donde vayas a usar Gradle o Java si el JDK 25 aún no está seleccionado.
+
+Si aparece `configuring project ':web03'` al compilar libros, Gradle está evaluando la configuración del proyecto multimódulo. El servidor de `web03` sigue apagado salvo que lo hayas iniciado por separado. Si el error menciona `JAVA_COMPILER`, comprueba que `"$JAVA_HOME/bin/javac" -version` muestre Java 25. La opción `--configure-on-demand` limita los proyectos que Gradle configura para la tarea solicitada. El compilador sigue siendo necesario.
 
 ### Iniciar Consul
 
@@ -45,19 +90,17 @@ docker compose -f app-authors/docker-compose.yml ps
 docker compose -f app-authors/docker-compose.yml exec -T authors pg_isready -U postgres -d books-db
 ```
 
-Si abres la terminal dentro de `app-authors`, puedes usar `docker compose up -d`. El servicio `authors` de este Compose es el contenedor de PostgreSQL. El servidor Java se inicia en el paso siguiente.
+`docker ps` muestra todos los contenedores activos. El comando `ps` de Compose filtra los de esta práctica. Si abres la terminal dentro de `app-authors`, puedes usar `docker compose up -d`. El servicio `authors` de este Compose es el contenedor de PostgreSQL. El servidor Java se inicia en el paso siguiente.
 
 ### Iniciar los servicios de autores y libros
 
 Si la base tiene tablas creadas manualmente y carece de historial de Flyway, sigue el flujo de baseline antes de iniciar autores. [Base inicializada manualmente](app-authors/README.md#base-inicializada-manualmente)
 
-Empaqueta `app-authors` desde la raíz. Repite `quarkusBuild` cuando cambies el código y quieras actualizar el JAR.
+Desde la raíz, compila autores y libros juntos. Repite este paso cuando cambies el código. `quarkusBuild` genera los archivos de cada servicio. Los comandos `java -jar` que siguen inician los servidores.
 
 ```bash
-bash gradlew :app-authors:quarkusBuild
+bash gradlew :app-authors:quarkusBuild :app-books:quarkusBuild --configure-on-demand
 ```
-
-Para seleccionar el JDK solo durante la compilación, puedes ejecutar `JAVA_HOME="$HOME/.jdks/jbr-25.0.5.1" bash gradlew :app-authors:quarkusBuild`.
 
 Inicia la primera instancia en `8070`. Si ya está en ejecución y responde en ese puerto, puedes usarla.
 
@@ -77,11 +120,13 @@ Comprueba que Consul devuelva las dos instancias sanas.
 curl -fsS 'http://localhost:8500/v1/health/service/app-authors?passing=true'
 ```
 
-Inicia `app-books` en otra terminal. Libros escucha en `8080` y `-Ddebug=false` desactiva el puerto de depuración de Quarkus para esa ejecución.
+Inicia libros en otra terminal. El registro HTTP permite comprobar qué peticiones recibe esta instancia.
 
 ```bash
-bash gradlew :app-books:quarkusDev -Ddebug=false --console=plain
+java -Dquarkus.http.port=8080 -Dquarkus.http.access-log.enabled=true -jar app-books/build/quarkus-app/quarkus-run.jar
 ```
+
+Para trabajar con recarga automática en el mismo puerto, puedes sustituir el comando anterior por `bash gradlew :app-books:quarkusDev --configure-on-demand -Ddebug=false --console=plain`.
 
 Repite la consulta a `/books/test` para ver cómo se alternan las instancias elegidas. La consulta por ISBN prueba la llamada HTTP de libros a autores. [Pruebas de selección y tráfico](app-books/README.md#probar-la-selección-y-el-tráfico)
 
@@ -90,13 +135,70 @@ curl -fsS -w '\n' http://localhost:8080/books/test
 curl -fsS -w '\n' http://localhost:8080/books/978-0134686097
 ```
 
+### Iniciar clientes y la segunda instancia de libros
+
+Para observar cómo clientes reparte las consultas de libros, deja activa la instancia de `8080` e inicia otra en una terminal nueva.
+
+```bash
+java -Dquarkus.http.port=8081 -Dquarkus.http.access-log.enabled=true -jar app-books/build/quarkus-app/quarkus-run.jar
+```
+
+En una base nueva, espera a que autores aplique las migraciones y sigue la [preparación de clientes](app-customers/README.md#preparar-la-base). Si ya existen `customer`, `purchaseorder` y `lineitem`, omite el script de ejemplo.
+
+Desde la raíz, en otra terminal, usa el wrapper propio de clientes para compilar con Quarkus 4.0.2 y arrancar en `8090`.
+
+```bash
+(cd app-customers && bash gradlew build) &&
+  java -jar app-customers/build/quarkus-app/quarkus-run.jar
+```
+
+Espera a que Consul muestre las instancias sanas. En una terminal libre, compara la selección de Stork con una petición real.
+
+```bash
+curl -fsS -w '\n' http://127.0.0.1:8090/ping
+for intento in 1 2 3 4; do
+  curl -fsS -w '\n' http://127.0.0.1:8090/customers/test
+done
+curl -fsS -w '\n' http://127.0.0.1:8090/customers/1
+```
+
+Con dos réplicas sanas y sin tráfico adicional, la prueba alterna `8080` y `8081`. Con los datos de ejemplo, el pedido 101 incluye dos ISBN distintos. Busca `GET /books/` en ambas terminales para confirmar las llamadas.
+
 ### Probar los proxies de la práctica
 
-Con las APIs en ejecución, puedes acceder a ellas por Caddy en `9090` o por Traefik en `7070`. La guía muestra cómo arrancar ambos en Linux, seguir las rutas en el panel de Traefik y distinguir el balanceo del proxy de la selección de Stork. [Práctica de Caddy y Traefik](deployment/README.md)
+Con las APIs activas, elige una forma de arrancar los proxies. La [guía de Docker Compose](deployment/README.md#levantar-los-proxies-con-docker-compose) permite ejecutar Caddy y Traefik juntos en Ubuntu. También puedes [instalar los binarios](deployment/README.md#instalar-caddy-y-traefik-en-ubuntu) y [ejecutarlos en dos terminales](deployment/README.md#arrancar-los-procesos). Prueba el pedido por [Caddy](http://127.0.0.1:9090/app-customers/customers/1) y por [Traefik](http://127.0.0.1:7070/app-customers/customers/1).
+
+El navegador usa una sola dirección de entrada, Caddy en `9090` o Traefik en `7070`. El proxy decide a qué servicio enviar cada ruta. El cliente puede seguir usando la misma URL aunque cambien los puertos de las réplicas detrás del proxy.
+
+**¿Quién elige la réplica de autores?** Depende de quién hace la consulta.
+
+```text
+Navegador → Caddy o Traefik
+            ├── /app-authors/authors/1
+            │   └── El proxy elige → app-authors :8070 o :8071
+            │
+            └── /app-books/books/978-0134686097
+                └── app-books :8080
+                    └── Stork elige → app-authors :8070 o :8071
+                         ↑
+                         Consul entrega las instancias sanas
+```
+
+Son las mismas dos réplicas de autores. En la segunda ruta el proxy tiene un único destino para libros. La elección entre `8070` y `8071` ocurre dentro de `app-books`, al pedir los autores del libro.
+
+| Componente | Qué hace en esta práctica |
+| --- | --- |
+| Caddy o Traefik | Recibe la petición del navegador, quita el prefijo y elige un destino disponible de su lista. |
+| Consul | Registra las instancias y comprueba su estado mediante `/ping`. |
+| Stork | Consulta Consul y elige por turnos una réplica de libros para clientes o de autores para libros. |
+| Cliente REST de clientes | Envía `GET /books/{isbn}` a la instancia de libros seleccionada. |
+| Cliente REST de libros | Envía `GET /authors/find/{isbn}` a la instancia que seleccionó Stork. |
+
+La [guía de Caddy y Traefik](deployment/README.md) muestra cómo iniciar los proxies, ver el panel de Traefik y [probar qué ocurre cuando se detiene una réplica](deployment/README.md#qué-pasa-si-se-detiene-una-réplica).
 
 ### Revisar y detener procesos
 
-Usa `Ctrl+C` en la terminal de cada aplicación y del agente Consul. Cuando las aplicaciones hayan dejado de usar PostgreSQL, ejecuta `docker compose -f app-authors/docker-compose.yml stop` desde la raíz para pausar la práctica y conservar los contenedores. Haz un respaldo de los datos que quieras conservar antes de quitar los contenedores con `down`, ya que el Compose no declara un volumen con nombre para la base.
+Desde la raíz, detén los proxies con `docker compose -f deployment/docker-compose.yml down` si seguiste la guía de Docker o con `Ctrl+C` si usaste los binarios. Detén las aplicaciones Java con `Ctrl+C` y deja Consul para el final para que las APIs puedan retirar su registro. Cuando las aplicaciones hayan dejado de usar PostgreSQL, ejecuta `docker compose -f app-authors/docker-compose.yml stop` desde la raíz para pausar la práctica y conservar los contenedores. Haz un respaldo de los datos que quieras conservar antes de quitar los contenedores con `down`, ya que el Compose no declara un volumen con nombre para la base.
 
 | Comando o atajo | Para qué sirve |
 | --- | --- |
@@ -129,7 +231,7 @@ Consultar [la documentación de web02](web02/README.md) para entender la arquite
 Ejecutar los comandos desde la raíz del repositorio con un **JDK 25 completo**. Comprobar que `java -version` y `javac -version` correspondan al mismo JDK. El wrapper usa Gradle `9.8.2`.
 
 ```bash
-bash gradlew :web01:war
+bash gradlew :web01:war --configure-on-demand
 ```
 
 El resultado es `web01/build/libs/web01-1.0-SNAPSHOT.war`. El WAR no incorpora una implementación Jakarta REST; el servidor debe proporcionarla. Los fuentes y el wrapper se versionan; los archivos generados en `build/` no se incluyen.
@@ -137,13 +239,13 @@ El resultado es `web01/build/libs/web01-1.0-SNAPSHOT.war`. El WAR no incorpora u
 Para iniciar `web02` mediante Gradle:
 
 ```bash
-bash gradlew :web02:run
+bash gradlew :web02:run --configure-on-demand
 ```
 
 O generar su distribución y ejecutar el lanzador con sus dependencias:
 
 ```bash
-bash gradlew :web02:installDist
+bash gradlew :web02:installDist --configure-on-demand
 ./web02/build/install/web02/bin/web02
 ```
 
@@ -182,7 +284,8 @@ El flujo de terminal incluye la preparación del JDK, el arranque de Consul y Po
 | Proceso | Puerto en el equipo |
 | --- | ---: |
 | API de autores, primera y segunda instancia | 8070 y 8071 |
-| API de libros | 8080 |
+| API de libros, primera y segunda instancia | 8080 y 8081 |
+| Caddy, Traefik y panel de Traefik | 9090, 7070 y 8888 |
 | Servidor de clientes | 8090 |
 | PostgreSQL compartido (`books-db`) | 5434 |
 | Adminer de la práctica | 9091 |
@@ -203,9 +306,9 @@ Con `quarkus.flyway.migrate-at-start=true` y `quarkus.flyway.baseline-on-migrate
 >
 > `--jvm-args` pasa el puerto HTTP a la JVM de Quarkus. `-Ddebug=false` evita que la segunda instancia intente usar el puerto de depuración predeterminado `5005`. Para depurar la segunda instancia, usar `-Ddebug=5006` en su lugar.
 
-## Práctica 6: app-customers — Spring Boot y Consul
+## Práctica 6: app-customers — pedidos con Quarkus y Stork
 
-Módulo Spring Boot con Spring MVC y Actuator. Escucha en `8090` y, en el arranque normal, registra el servicio `app-customers` en el agente Consul de `localhost:8500`. Por ahora se puede comprobar el estado del servidor con `GET /actuator/health`. [Guía de app-customers](app-customers/README.md)
+`GET /customers` lista clientes. `GET /customers/{id}` combina los pedidos y sus líneas con los datos de libros y autores obtenidos por REST. Comprueba la salud en `/ping` y la selección de libros en `/customers/test`. [Guía de app-customers](app-customers/README.md)
 
 ## Estado del proyecto
 
@@ -216,7 +319,7 @@ Módulo Spring Boot con Spring MVC y Actuator. Escucha en `8090` y, en el arranq
 | [web03](web03/README.md) | API Helidon SE de solo lectura. `GET /books` devuelve JSON desde su propia base `web03-db`, cuya tabla de demostración se prepara manualmente. |
 | [app-authors](app-authors/README.md) | API de autores. Administra el esquema compartido con Flyway hasta `1.0.3`. Para la práctica se ejecutan dos instancias en `8070` y `8071`. |
 | [app-books](app-books/README.md) | API de libros e inventario. Usa Stork con Consul y `round-robin` para llamar a autores. `/books/test` muestra la instancia seleccionada. |
-| [app-customers](app-customers/README.md) | Módulo Spring Boot con Actuator y registro automático en Consul. La API de clientes está pendiente. |
+| [app-customers](app-customers/README.md) | Quarkus 4.0.2, Panache y cliente REST con Stork. Consulta clientes, pedidos y libros en `8090`. |
 
 En una prueba previa sobre PostgreSQL 18.6, las tres migraciones reprodujeron el esquema y los datos de los scripts manuales en una base temporal. También se verificó el arranque de `app-authors` sobre una base existente con baseline `1.0.3` y la respuesta HTTP 200 de `GET /authors`.
 

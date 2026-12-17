@@ -1,8 +1,12 @@
 # web03 — Helidon SE y PostgreSQL en Docker
 
-Tercera práctica: una aplicación Java inicia su servidor HTTP y consulta una base de datos que se ejecuta en otro proceso, dentro de un contenedor Docker.
+Helidon SE publica una API de libros y PostgreSQL conserva los datos en un contenedor independiente.
 
 El módulo usa su propia base, `web03-db`. El endpoint `GET /books` devuelve los registros como JSON y la tabla de demostración se prepara con el SQL de esta guía. [Estado de los módulos](../README.md#estado-del-proyecto)
+
+## Qué resuelve en Programación Distribuida
+
+La aplicación separa el acceso HTTP de la persistencia. Helidon recibe la consulta en `8080` y se conecta por JDBC al puerto `5433`. Compara los títulos de `GET /books` con las filas de la tabla `books` en Adminer. Esta prueba verifica ambas conexiones.
 
 ## Arquitectura
 
@@ -76,7 +80,12 @@ Las credenciales incluidas son valores de práctica local. Compose no fija una v
 
 ## Ejecutar la aplicación
 
-En IntelliJ IDEA, abrir la raíz del repositorio, sincronizar Gradle y ejecutar el `main` de `com.programacion.distribuida.Web03Main`. PostgreSQL debe estar disponible y el puerto 8080 libre.
+Con PostgreSQL listo y el puerto 8080 libre, elige una forma de iniciar Helidon.
+
+- **Terminal de Ubuntu.** [Configurar el JDK 25](../README.md#preparar-el-jdk-y-el-directorio-de-trabajo) y seguir los [comandos del JAR ejecutable](#generar-el-jar-ejecutable).
+- **IntelliJ IDEA.** Abrir la raíz del repositorio, sincronizar Gradle y ejecutar el `main` de `com.programacion.distribuida.Web03Main`.
+
+Cuando arranque el servidor, comprobar la API desde otra terminal.
 
 ```bash
 curl -i --max-time 10 http://localhost:8080/books
@@ -105,13 +114,19 @@ La corrección sustituyó `org.example.web03.Application`, que no existe en los 
 Desde la raíz del repositorio, con un JDK 25 completo seleccionado.
 
 ```bash
-bash gradlew :web03:shadowJar
+bash gradlew :web03:shadowJar --configure-on-demand
 java -jar web03/build/libs/web03-1.0-SNAPSHOT-all.jar
 ```
 
 La aplicación necesita PostgreSQL disponible y el puerto 8080 libre también al ejecutarse desde el JAR. El JAR ordinario, sin el sufijo `-all`, no incorpora las dependencias.
 
 `shadowJar` construye el archivo; `java -jar` lo ejecuta. Esta forma es diferente de la distribución de `web02`: allí se ejecuta un script `bin/web02` que utiliza varios JAR de `lib/`; aquí se ejecuta un único JAR con las dependencias incorporadas. No se necesita pasar el nombre de la clase principal en ninguno de esos dos comandos, porque ya quedó configurado al empaquetar. Para detener el proceso de terminal se utiliza `Ctrl+C`.
+
+Antes de pasar a las prácticas con Caddy, libera el puerto `9090` de Adminer y detén la base de esta práctica desde la raíz.
+
+```bash
+docker compose -f web03/docker-compose.yml stop
+```
 
 ### Combinación de proveedores
 

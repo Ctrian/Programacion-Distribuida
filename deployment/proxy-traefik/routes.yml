@@ -10,6 +10,11 @@ http:
       rule: 'PathPrefix(`/app-books/`)'
       middlewares: [strip-books-prefix]
       service: books
+    customers:
+      entryPoints: [http]
+      rule: 'PathPrefix(`/app-customers/`)'
+      middlewares: [strip-customers-prefix]
+      service: customers
 
   # StripPrefix cumple el papel de handle_path en el Caddyfile.
   middlewares:
@@ -19,6 +24,9 @@ http:
     strip-books-prefix:
       stripPrefix:
         prefixes: [/app-books]
+    strip-customers-prefix:
+      stripPrefix:
+        prefixes: [/app-customers]
 
   services:
     authors:
@@ -37,3 +45,10 @@ http:
           interval: 10s
         servers:
           - url: http://127.0.0.1:8080
+    customers:
+      loadBalancer:
+        healthCheck:
+          path: /ping
+          interval: 10s
+        servers:
+          - url: http://127.0.0.1:8090

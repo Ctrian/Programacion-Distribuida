@@ -4,6 +4,10 @@
 
 Contiene las entidades `Author`, `BookAuthor` y `BookAuthorId`, el repositorio `AuthorRepository` y el recurso `AuthorRest`. El módulo aplica las migraciones de Flyway sobre la base PostgreSQL que comparte con `app-books` e intenta registrarse en Consul al arrancar. Para la práctica de balanceo se ejecutan dos instancias que comparten la misma base.
 
+## Qué resuelve en Programación Distribuida
+
+Dos procesos pueden ofrecer la misma API y compartir los datos. Flyway controla qué cambios se aplicaron a la base y Consul permite localizar las instancias por nombre. Al arrancar ambas, verifica que aparezcan dos registros de `app-authors` y que el mismo autor conserve su ID en ambos puertos.
+
 ## Puertos y arranque paso a paso
 
 | Proceso | Puerto en el equipo | Estado |
@@ -24,7 +28,7 @@ Ejecutar desde la raíz `Programacion-Distribuida`:
    javac -version
    ```
 
-   Si estas versiones difieren de las de IntelliJ, ajustar `JAVA_HOME` y `PATH` en la terminal.
+   [Configurar el JDK 25](../README.md#preparar-el-jdk-y-el-directorio-de-trabajo) si falta `javac` o las versiones difieren. Para la práctica de descubrimiento, [inicia Consul](../README.md#iniciar-consul) antes que los servicios.
 
 2. Iniciar y comprobar PostgreSQL y Adminer:
 
@@ -37,7 +41,7 @@ Ejecutar desde la raíz `Programacion-Distribuida`:
 3. Cuando PostgreSQL acepte conexiones, iniciar autores con el comando normal si la base está vacía o ya tiene historial de Flyway. Para incorporar una base con tablas creadas manualmente y sin historial, seguir el flujo de baseline. [Base inicializada manualmente](#base-inicializada-manualmente)
 
    ```bash
-   bash gradlew :app-authors:quarkusDev -Ddebug=false --console=plain
+   bash gradlew :app-authors:quarkusDev --configure-on-demand -Ddebug=false --console=plain
    ```
 
    En una base nueva, Flyway crea `authors`, `books`, `books_authors` e `inventory` y carga los datos de ejemplo. [Migraciones de la base compartida](#migraciones-de-la-base-compartida)
@@ -292,7 +296,7 @@ El baseline es una marca que indica hasta qué versión ya está preparada una b
    ```bash
    QUARKUS_FLYWAY_BASELINE_ON_MIGRATE=true \
    QUARKUS_FLYWAY_BASELINE_VERSION=1.0.3 \
-     bash gradlew :app-authors:quarkusDev -Ddebug=false --console=plain
+     bash gradlew :app-authors:quarkusDev --configure-on-demand -Ddebug=false --console=plain
    ```
 
    Si ya existe un archivo `V1.0.4__*.sql` en el proyecto, Flyway registra el baseline en `1.0.3` y ejecuta `1.0.4` en ese mismo arranque.
@@ -307,7 +311,7 @@ Los siguientes comandos se ejecutan desde la raíz del repositorio `Programacion
 Iniciar el modo de desarrollo:
 
 ```bash
-bash gradlew :app-authors:quarkusDev -Ddebug=false
+bash gradlew :app-authors:quarkusDev --configure-on-demand -Ddebug=false
 ```
 
 Con la configuración predeterminada, el puerto es `8070`. Evitar ejecutar simultáneamente otros módulos en ese puerto. Detener el proceso con `Ctrl+C`.
@@ -331,7 +335,7 @@ app.title = App Authors
 Para comprobar las sobrescrituras y el título opcional, detener el servidor y reiniciarlo con:
 
 ```bash
-APP_NAME="Autores de prueba" APP_TITLE="Práctica de configuración" bash gradlew :app-authors:quarkusDev -Ddebug=false
+APP_NAME="Autores de prueba" APP_TITLE="Práctica de configuración" bash gradlew :app-authors:quarkusDev --configure-on-demand -Ddebug=false
 ```
 
 Al repetir la petición, la consola debe mostrar esos valores. Son instrucciones de comprobación manual; el módulo actualmente no contiene una carpeta `src/test` ni pruebas automatizadas propias.
@@ -341,7 +345,7 @@ Al repetir la petición, la consola debe mostrar esos valores. Son instrucciones
 Con el JDK 25 y desde la raíz del repositorio, ejecutar primero `quarkusBuild`. La tarea genera `app-authors/build/quarkus-app/` con el JAR de arranque y sus dependencias. Se puede ejecutar desde la terminal o desde el panel de tareas Gradle de IntelliJ IDEA. Volver a empaquetar después de cambios en el código para incorporarlos al JAR.
 
 ```bash
-bash gradlew :app-authors:quarkusBuild
+bash gradlew :app-authors:quarkusBuild --configure-on-demand
 ```
 
 Con PostgreSQL listo, iniciar la primera instancia en su puerto predeterminado `8070` si todavía no está en ejecución.
@@ -361,6 +365,7 @@ El parámetro `-Dquarkus.http.port=8071` afecta solo a ese proceso. Ambas instan
 ```bash
 curl -i http://localhost:8070/authors/1
 curl -i http://localhost:8071/authors/1
+curl -fsS 'http://localhost:8500/v1/health/service/app-authors?passing=true'
 ```
 
 Para trasladar la aplicación, copiar toda la carpeta `app-authors/build/quarkus-app/`, incluidas sus dependencias, y proporcionar la conexión a PostgreSQL al ejecutar el JAR.

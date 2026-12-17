@@ -4,6 +4,10 @@
 
 La API escucha en **8080**. `app-books` lee los libros y el inventario de PostgreSQL (`books-db`, puerto **5434**). Para obtener los autores, su cliente REST usa SmallRye Stork, que descubre en Consul las instancias de `app-authors` y las selecciona por turnos.
 
+## Qué resuelve en Programación Distribuida
+
+La API compone una respuesta con datos locales de inventario y autores obtenidos por HTTP. Consul anuncia las instancias y Stork selecciona una por turno. Compara la dirección que devuelve `/books/test` con el puerto al final de los nombres que devuelve una consulta real por ISBN.
+
 ## Estructura y dependencias
 
 ```text
@@ -88,7 +92,7 @@ El registro de libros y el descubrimiento de autores usan `consul.host` y `consu
 
 Al iniciar una tercera instancia en `8072`, Consul puede incorporarla al descubrimiento una vez registrada y con el chequeo pasando. Consulta `/books/test` varias veces para observar la selección sin enviarle una petición HTTP a autores. Los endpoints de listado y detalle sí llaman a autores. [Probar el tráfico por Caddy o Traefik](../deployment/README.md)
 
-El archivo también declara `customers-api` con el nombre `app-customers` que registra Spring Boot. Ese bloque queda preparado para cuando se incorpore un cliente REST de clientes. [Guía de clientes](../app-customers/README.md)
+El bloque `customers-api` de este módulo queda reservado para un posible cliente de la API de clientes. En la práctica actual, `app-customers` usa Quarkus y llama a `app-books` para completar los pedidos. [Guía de clientes](../app-customers/README.md)
 
 ## Registro en Consul
 
@@ -115,7 +119,7 @@ Ejecutar los comandos desde la raíz del repositorio `Programacion-Distribuida`.
    javac -version
    ```
 
-   Si hace falta seleccionar otro JDK, ajustar `JAVA_HOME` y `PATH`.
+   [Configurar el JDK 25](../README.md#preparar-el-jdk-y-el-directorio-de-trabajo) si falta `javac` o aparece `JAVA_COMPILER`.
 
 2. Levantar PostgreSQL y Adminer:
 
@@ -127,14 +131,14 @@ Ejecutar los comandos desde la raíz del repositorio `Programacion-Distribuida`.
 
    Esperar a que PostgreSQL acepte conexiones. Se usa `5434` en el equipo para evitar el `5433` de la práctica `web03`. Adminer se publica en `http://localhost:9091`; su puerto interno 8080 no ocupa el puerto HTTP de libros.
 
-3. Iniciar un agente Consul local en el puerto `8500`. Ejecutar `bash gradlew :app-authors:quarkusBuild` para generar `app-authors/build/quarkus-app/`. Arrancar la primera instancia en `8070` y la segunda en `8071`, cada una en su propia terminal. [Comandos para ejecutar el JAR](../app-authors/README.md#empaquetar-y-ejecutar-fuera-del-modo-de-desarrollo)
+3. [Iniciar Consul](../README.md#iniciar-consul) en el puerto `8500`. Ejecutar `bash gradlew :app-authors:quarkusBuild --configure-on-demand` para generar `app-authors/build/quarkus-app/`. Arrancar la primera instancia en `8070` y la segunda en `8071`, cada una en su propia terminal. [Comandos para ejecutar el JAR](../app-authors/README.md#empaquetar-y-ejecutar-fuera-del-modo-de-desarrollo)
 
    Flyway prepara la base compartida en el primer arranque y aplica las migraciones pendientes en los siguientes. Si la base tiene tablas creadas manualmente y carece de historial, seguir el flujo de baseline antes de iniciar ambas instancias. [Base inicializada manualmente](../app-authors/README.md#base-inicializada-manualmente)
 
 4. Cuando las dos instancias de autores respondan, iniciar libros en otra terminal con el mismo JDK.
 
    ```bash
-   bash gradlew :app-books:quarkusDev -Ddebug=false --console=plain
+   bash gradlew :app-books:quarkusDev --configure-on-demand -Ddebug=false --console=plain
    ```
 
    `-Ddebug=false` desactiva el puerto de depuración `5005`. La API de libros escucha en `8080`.
@@ -180,8 +184,10 @@ El Compose actual no declara un volumen con nombre. Conservar los contenedores y
 
 ## Compilar y empaquetar
 
+Para usar los JAR en la práctica integrada, inicia PostgreSQL y Consul como se indica arriba. Si estás usando `quarkusDev`, detenlo antes de ocupar los mismos puertos. Compila los dos servicios desde la raíz.
+
 ```bash
-bash gradlew :app-authors:quarkusBuild :app-books:quarkusBuild
+bash gradlew :app-authors:quarkusBuild :app-books:quarkusBuild --configure-on-demand
 ```
 
 Con PostgreSQL disponible, ejecutar primero el JAR de autores para aplicar las migraciones pendientes:
@@ -201,5 +207,7 @@ Cuando ambas instancias respondan, iniciar el JAR de libros en otra terminal.
 ```bash
 java -jar app-books/build/quarkus-app/quarkus-run.jar
 ```
+
+Para probar el balanceo desde clientes, añade la [segunda instancia de libros en 8081](../README.md#iniciar-clientes-y-la-segunda-instancia-de-libros). El comando de compilación genera un JAR que puedes reutilizar en ambos puertos.
 
 Para distribuir cada servicio, copiar su carpeta `build/quarkus-app/` completa con el JAR y sus dependencias. Configurar la conexión a PostgreSQL y la conexión a Consul según el entorno de despliegue.

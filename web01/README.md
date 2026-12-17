@@ -1,8 +1,12 @@
 # web01 — Aplicación REST empaquetada como WAR
 
-Primera práctica: separar la aplicación del servidor que la ejecuta. Gradle genera un archivo `.war` que se despliega en un servidor externo.
+Gradle empaqueta la aplicación y sus recursos en un archivo `.war` para un servidor externo.
 
 El módulo se ejecuta de forma independiente. Con un servidor compatible con Jakarta REST, la página estática y el saludo quedan disponibles bajo el contexto del WAR. [Estado de los módulos](../README.md#estado-del-proyecto)
+
+## Qué resuelve en Programación Distribuida
+
+Un cliente solo necesita conocer la URL y el contrato HTTP para pedir un saludo. La aplicación se distribuye como WAR y el servidor externo atiende las conexiones. Comprueba por separado el contenido estático y el recurso REST para distinguir un problema de despliegue de un problema de enrutamiento.
 
 ## Qué contiene
 
@@ -23,15 +27,23 @@ En el entorno local hay Tomcat 9 y TomEE 11 WebProfile. **Este código usa `jaka
 
 ## Compilación y despliegue
 
-Abrir la raíz de `Programacion-Distribuida` en IntelliJ IDEA. Ejecutar los comandos desde la carpeta que contiene `gradlew` y `settings.gradle.kts`, con un JDK 25 completo.
+[Configurar el JDK 25](../README.md#preparar-el-jdk-y-el-directorio-de-trabajo) y ejecutar desde la raíz de `Programacion-Distribuida`, donde está `gradlew`.
 
 ```bash
-bash gradlew :web01:war
+bash gradlew :web01:war --configure-on-demand
 ```
 
 El resultado esperado es `web01/build/libs/web01-1.0-SNAPSHOT.war`. El wrapper se invoca con `bash` porque el archivo local no tiene permiso de ejecución.
 
-Copiar el WAR al directorio `webapps/` del servidor compatible configurado para la práctica y arrancarlo. Si se conserva ese nombre de archivo y se usa el puerto 8080:
+Con el puerto 8080 libre, ajusta `CATALINA_HOME` al directorio de TomEE que contiene `bin/` y `webapps/`. El ejemplo usa la instalación local de la práctica.
+
+```bash
+export CATALINA_HOME="$(realpath ../servidores/apache-tomee-11.0.0-M1-webprofile/apache-tomee-webprofile-11.0.0-M1)"
+cp -i web01/build/libs/web01-1.0-SNAPSHOT.war "$CATALINA_HOME/webapps/"
+bash "$CATALINA_HOME/bin/catalina.sh" run
+```
+
+Una vez desplegado el WAR, consulta ambas rutas en otra terminal. Usa `Ctrl+C` en la primera para detener el servidor.
 
 ```bash
 curl http://localhost:8080/web01-1.0-SNAPSHOT/

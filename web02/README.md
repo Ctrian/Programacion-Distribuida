@@ -1,8 +1,12 @@
 # web02 — RESTEasy con Undertow embebido
 
-Segunda práctica: la propia aplicación arranca el servidor HTTP desde un método `main`, en lugar de desplegar un WAR en un servidor externo.
+El método `main` de `Web02Main` inicia Undertow y registra los recursos RESTEasy.
 
 El módulo ejecuta de forma independiente el saludo `GET /api/hola/{name}` en el puerto 8080. Ejecutar los comandos desde la raíz de `Programacion-Distribuida`, donde están `gradlew` y `settings.gradle.kts`. [Estado de los módulos](../README.md#estado-del-proyecto)
+
+## Qué resuelve en Programación Distribuida
+
+El servidor HTTP arranca dentro del proceso Java. El cliente conserva la ruta del saludo de la primera práctica y ya puede invocarla sin desplegar un WAR. Compara dos nombres en la URL para comprobar qué dato viaja en la petición y qué genera el servidor.
 
 ## Responsabilidad de cada pieza
 
@@ -66,10 +70,17 @@ application {
 }
 ```
 
-Iniciar la aplicación desde la raíz del repositorio.
+[Configurar el JDK 25](../README.md#preparar-el-jdk-y-el-directorio-de-trabajo) y ejecutar desde la raíz del repositorio. El servidor ocupa el puerto 8080.
 
 ```bash
-bash gradlew :web02:run
+bash gradlew :web02:run --configure-on-demand
+```
+
+En otra terminal, comprueba el estado HTTP 200 y el nombre recibido en cada saludo. Para liberar el puerto, pulsa `Ctrl+C` en la terminal del servidor.
+
+```bash
+curl -i http://localhost:8080/api/hola/Ana
+curl -i http://localhost:8080/api/hola/Luis
 ```
 
 ### Ejecutar el lanzador generado en build/
@@ -77,7 +88,7 @@ bash gradlew :web02:run
 Esta es una alternativa a `:web02:run`. Gradle prepara la distribución y después se ejecuta el lanzador. Generar los archivos desde la raíz del repositorio.
 
 ```bash
-bash gradlew :web02:installDist
+bash gradlew :web02:installDist --configure-on-demand
 ```
 
 La tarea crea esta estructura:
@@ -116,7 +127,7 @@ Dejar el proceso abierto y comprobarlo desde otra terminal con `curl -i http://l
 | Forma | Qué utiliza para arrancar | Uso |
 | --- | --- | --- |
 | Run sobre `Web02Main` en IntelliJ | Configuración Java del IDE | Desarrollo y depuración |
-| `bash gradlew :web02:run` | Tarea `run` de Gradle | Desarrollo desde terminal |
+| `bash gradlew :web02:run --configure-on-demand` | Tarea `run` de Gradle | Desarrollo desde terminal |
 | `./web02` desde `build/install/web02/bin/` | Lanzador y dependencias de la distribución | Ejecutar la aplicación ya empaquetada |
 
 En IntelliJ también pueden ejecutarse las tareas `run` e `installDist` del módulo desde la ventana Gradle.
@@ -130,7 +141,7 @@ Para compilar desde este repositorio, comprobar que la terminal use un JDK 25 co
 ```bash
 java -version
 javac -version
-bash gradlew :web02:installDist --console=plain
+bash gradlew :web02:installDist --configure-on-demand --console=plain
 ```
 
 Si la terminal selecciona otro JDK, ajustar `JAVA_HOME` y `PATH` y ejecutar Gradle y el lanzador en esa misma terminal.
